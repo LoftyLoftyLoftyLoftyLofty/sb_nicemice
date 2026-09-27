@@ -305,6 +305,9 @@ def main():
 	parser.add_argument("-hatpalette", help="colorOptions index or 'random', applied to the verification sheets only")
 	args = parser.parse_args()
 	ear_names, hair_names = species_lists()
+	sys.path.insert(0, os.path.join(MOD, "workbench", "armorconvert"))
+	import hatmasks
+	hatmasks.main()
 	hats = json.load(open(os.path.join(HERE, "hats.json"), encoding="utf-8"))
 	table = {}
 	for hat in hats:
