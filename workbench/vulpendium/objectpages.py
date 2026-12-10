@@ -28,6 +28,9 @@ CRAFTED = {
 	"nicemice_flag": "Crafted from empty hands and most crafting stations, like any other Starbound flag.",
 }
 
+# Pictures picked by hand.
+PICTURES = {"nicemice_redbluelight": "nicemice_redbluelightceiling.png"}
+ON_ONLY = re.compile(r"nicemice_targetscreen_.*")
 CRAFTING_GROUPS = {"rail": "the Rail Station"}
 
 # How long an on or off state, or an open or closed container, holds in an animated picture.
@@ -51,14 +54,6 @@ KINDS = {
 	"teleportMarker": "teleport marker",
 	"teleporter": "teleporter",
 	"railPoint": "rail stop",
-}
-
-ANCHORS = {
-	"background": "background-anchored",
-	"bottom": "floor-anchored",
-	"top": "ceiling-anchored",
-	"left": "wall-anchored",
-	"right": "wall-anchored",
 }
 
 NAME_WORDS = {"bg": "Background", "fg": "Foreground", "npc": "NPC", "noanchor": "No Anchor"}
@@ -251,10 +246,8 @@ def sheet(path):
 
 def frame(path, name, notes):
 	image, boxes, aliases = sheet(path)
-	if not boxes:
+	if not boxes or not name:
 		return image
-	if not name:
-		return image.crop(next(iter(boxes.values())))
 	for candidate in (name, aliases.get(name), re.sub(r"\.0$", ".1", name), aliases.get(re.sub(r"\.0$", ".1", name)), aliases.get(name.rsplit(".", 1)[0] + ".default")):
 		if candidate in boxes:
 			return image.crop(boxes[candidate])
@@ -310,7 +303,7 @@ def switched(path, obj, orientation, notes):
 	states = animated["stateTypes"][state_type]["states"]
 	parts = sorted(animated.get("parts", {}).items(), key=lambda p: (p[1].get("properties") or {}).get("zLevel", 0))
 	frames, durations = [], []
-	for state in ("on", "off"):
+	for state in ("on",) if ON_ONLY.fullmatch(obj.get("objectName", "")) else ("on", "off"):
 		count = states[state].get("frames", 1)
 		cycle = states[state].get("cycle", 0.5)
 		for k in range(1, count + 1):
@@ -324,7 +317,9 @@ def switched(path, obj, orientation, notes):
 			if layers:
 				frames.append(stack(layers))
 				durations.append(HOLD if k == count else cycle / count)
-	return (frames, durations) if len(frames) > 1 else None
+	if len(frames) == 1:
+		return frames, [0]
+	return (frames, durations) if frames else None
 
 
 # Base-game-animated parts whose sheets have off.N and on.N runs loop each state for HOLD seconds, layers in animationParts order.
@@ -456,21 +451,6 @@ def tier_list(tiers):
 	return text
 
 
-ANCHOR_ORDER = ["floor- and ceiling-anchored", "floor-anchored", "wall-anchored", "ceiling-anchored", "background-anchored", "anchorless"]
-
-
-# Orientations that sit on a foreground block (fgAnchors) aren't described.
-def anchor_text(obj):
-	labels = set()
-	for orientation in obj.get("orientations") or [{}]:
-		anchors = orientation.get("anchors") or []
-		if not anchors and (orientation.get("fgAnchors") or orientation.get("bgAnchors")):
-			continue
-		labels.add("floor- and ceiling-anchored" if {"top", "bottom"} <= set(anchors) else ANCHORS.get(anchors[0], "anchorless") if anchors else "anchorless")
-	labels = [l for l in ANCHOR_ORDER if l in labels] or ["anchorless"]
-	return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + ", or " + labels[-1]
-
-
 def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 	if name in DEVELOPER:
 		return DEVELOPER[name]
@@ -482,7 +462,7 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 			return text.replace(f"[[{CARGO_SHIP}]]", CARGO_SHIP)
 		linked = f"[[{CARGO_SHIP}]]" in text
 		return text
-	what = f"{anchor_text(obj)} {KINDS.get(obj.get('category', ''), 'object')}"
+	what = KINDS.get(obj.get('category', ''), 'object')
 	dungeons = sorted(placed.get(name, ()))
 	known = list(dict.fromkeys(p for p in map(dungeon_place, dungeons) if p))
 	if unknown := [d for d in dungeons if not dungeon_place(d)]:
@@ -578,7 +558,7 @@ def main():
 		missing = [s for s in SPECIES if not obj.get(s + "Description")]
 		if missing:
 			notes.append("No description for: " + ", ".join(missing))
-		frames, durations = pictures(path, obj, shown.get(name), notes)
+		frames, durations = pictures(path, obj, shown.get(name), notes) if name not in PICTURES else ([Image.open(os.path.join(os.path.dirname(path), PICTURES[name])).convert("RGBA")], [0])
 		image_file = os.path.relpath(save_pictures(frames, durations, os.path.join(args.out, "pictures", name), notes), args.out) if frames else None
 		icon = list_icon(path, obj, os.path.join(args.out, "pictures", name), notes)
 		icon_file = os.path.relpath(icon, args.out) if icon else None
