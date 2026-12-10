@@ -30,6 +30,7 @@ LINES = {
 	"nicemice_aichip": "Crafted through S.A.I.L. or M.A.U.S. when the Custom SAIL Chips mod is installed.",
 	"nicemice_tail_mouse": "Given to new Nicemice characters.",
 	**{name: "Currently unobtainable." for name in ("nicemice_officecasualchest_f", "nicemice_officecasualchest_m", "nicemice_officecasuallegs_f", "nicemice_officecasuallegs_m", "nicemice_gremlingoggles", "nicemice_afterdarktoken")},
+	**{name: "Worn by serpentine NPCs, such as Sirenes and Mollopods, in the Hylotl Post Office microdungeons when their species' mods are installed. Not available to players under normal circumstances." for name in ("lofty_irisil_sirenecompatibilitychest", "lofty_irisil_sirenecompatibilitylegs")},
 	**{name: "Worn by Sirene NPCs in the Hylotl Post Office microdungeons when the Sirenes mod is installed. Not available to players under normal circumstances." for name in ("lofty_irisil_sirenemaskhead", "lofty_irisil_sirenemaskchest", "lofty_irisil_sirenemasklegs")},
 }
 
@@ -122,6 +123,14 @@ def goods_traders():
 		if gui.get("buyItem") and title:
 			buys.setdefault(gui["buyItem"], []).append(title + "s")
 	return sells, buys
+
+
+# Icons bigger than the usual 16 by 16, like weapons', are cropped to what's drawn, with the 1px clear border.
+def trim_icon(file):
+	image = Image.open(file).convert("RGBA")
+	box = image.getbbox()
+	if box and max(image.size) > 16 and box != (0, 0) + image.size:
+		op.pad(image.crop(box)).save(file)
 
 
 # A generated weapon's icon is its parts drawn together, the first variant of each.
@@ -261,6 +270,8 @@ def main():
 		if renamed:
 			notes.append(f"In-game name {data.get('shortdescription')!r} is used by other items too; " + ("this page keeps the plain name" if title == data.get("shortdescription") else "the page name adds the part in brackets"))
 		icon = weapon_icon(path, data, os.path.join(args.out, "pictures", name), notes) or op.list_icon(path, data, os.path.join(args.out, "pictures", name), notes)
+		if icon:
+			trim_icon(icon)
 		picture = None
 		if icon:
 			still = Image.open(icon).convert("RGBA")
