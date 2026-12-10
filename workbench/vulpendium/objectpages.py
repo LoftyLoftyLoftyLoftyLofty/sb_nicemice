@@ -164,8 +164,19 @@ def previews():
 	for tile, props in sorted(tileset.get("tileproperties", {}).items(), key=lambda t: int(t[0])):
 		image = (tileset.get("tiles", {}).get(tile) or {}).get("image")
 		if props.get("object") and image and os.path.basename(image).startswith("tiled"):
-			shown.setdefault(props["object"], os.path.normpath(os.path.join(MOD, "tilesets", image)))
+			file = os.path.normpath(os.path.join(MOD, "tilesets", image))
+			if not red_outlined(file):
+				shown.setdefault(props["object"], file)
 	return shown
+
+
+# Tiled-only markers are outlined in pure red.
+def red_outlined(file):
+	image = Image.open(file).convert("RGBA")
+	w, h = image.size
+	edge = [image.getpixel((x, y)) for x in range(w) for y in (0, h - 1)] + [image.getpixel((x, y)) for y in range(h) for x in (0, w - 1)]
+	edge = [p for p in edge if p[3]]
+	return bool(edge) and sum(p[0] > 200 and p[1] < 60 and p[2] < 60 for p in edge) * 2 > len(edge)
 
 
 def merchants():
@@ -316,6 +327,32 @@ def switched(path, obj, orientation, notes):
 	return (frames, durations) if len(frames) > 1 else None
 
 
+# Base-game-animated parts whose sheets have off.N and on.N runs loop each state for HOLD seconds, layers in animationParts order.
+def part_states(path, obj, orientation, notes):
+	base = os.path.dirname(path)
+	parts = orientation.get("animationParts") or obj.get("animationParts") or {}
+	animation = obj.get("animation")
+	if not parts or not animation or os.path.exists(resolve(base, animation)):
+		return None
+	files = [resolve(base, image) for image in parts.values()]
+	if not all(os.path.exists(f) for f in files):
+		return None
+	cycle = orientation.get("animationCycle") or obj.get("animationCycle")
+	frames, durations = [], []
+	for state in ("off", "on"):
+		names = [f"{state}.{k}" for k in range(1, 65) if f"{state}.{k}" in sheet(files[0])[2]]
+		if not names:
+			return None
+		step = (cycle or 0.1 * len(names)) / len(names)
+		for k in range(max(1, round(HOLD / (step * len(names))))):
+			for name in names:
+				frames.append(stack([frame(f, name, notes) for f in files]))
+				durations.append(step)
+	if not cycle:
+		notes.append("Plays its off and on loops at a guessed 0.1 s a frame, as its .animation file is from the base game")
+	return frames, durations
+
+
 # The object as placed: a list of frames and how long each shows, in seconds.
 def pictures(path, obj, preview, notes):
 	base = os.path.dirname(path)
@@ -342,6 +379,8 @@ def pictures(path, obj, preview, notes):
 			frames = [stack([frame(*sprite_ref(base, r.replace("<key>", str(k))), notes) for r in refs]) for k in order]
 			return frames, [HOLD if k in (0, keys - 1) else step for k in order]
 	if result := switched(path, obj, orientation, notes):
+		return result
+	if result := part_states(path, obj, orientation, notes):
 		return result
 	# A base-game animation file isn't here to say how it plays, so a numbered run of frames in the sheet stands in for it.
 	animation = obj.get("animation")
@@ -370,7 +409,11 @@ def list_icon(path, obj, out_stem, notes):
 	if not os.path.exists(file):
 		notes.append(f"Inventory icon {rel(file)} isn't in the repo")
 		return None
-	frame(file, name, notes).save(out_stem + ".icon.png")
+	image = frame(file, name, notes)
+	side = max(image.size)
+	square = Image.new("RGBA", (side, side))
+	square.paste(image, ((side - image.width) // 2, side - image.height))
+	square.save(out_stem + ".icon.png")
 	return out_stem + ".icon.png"
 
 
@@ -627,7 +670,7 @@ article.flag {{ border-color: #c9953b; }}
 .pic img {{ image-rendering: pixelated; max-width: 150px; max-height: 220px; min-width: 64px; }}
 .noimg {{ color: #b9a89c; font-size: 13px; }}
 h2 {{ margin: 0; font-size: 17px; color: #e7b75f; display: flex; align-items: center; gap: 8px; }}
-h2 .icon {{ width: 32px; height: 32px; image-rendering: pixelated; object-fit: contain; }}
+h2 .icon {{ width: 44px; height: 44px; image-rendering: pixelated; object-fit: cover; }}
 h2 .icon.none {{ display: inline-block; border: 1px dashed #5a4630; }}
 .id {{ margin: 0 0 6px; font: 12px ui-monospace, monospace; color: #9c8b80; }}
 .summary {{ margin: 0 0 6px; }}
