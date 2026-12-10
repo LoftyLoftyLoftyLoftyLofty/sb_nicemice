@@ -125,12 +125,16 @@ def goods_traders():
 	return sells, buys
 
 
-# Icons bigger than the usual 16 by 16, like weapons', are cropped to what's drawn, with the 1px clear border.
+# Icons bigger than the usual 16 by 16, like weapons', are cropped to what's drawn, with the 1px clear border, centred on a square so lists don't stretch them.
 def trim_icon(file):
 	image = Image.open(file).convert("RGBA")
 	box = image.getbbox()
 	if box and max(image.size) > 16 and box != (0, 0) + image.size:
-		op.pad(image.crop(box)).save(file)
+		image = op.pad(image.crop(box))
+		side = max(image.size)
+		square = Image.new("RGBA", (side, side))
+		square.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
+		square.save(file)
 
 
 # A generated weapon's icon is its parts drawn together, the first variant of each.
