@@ -407,7 +407,8 @@ def main():
 		notes = []
 		title, renamed = names[name]
 		if renamed:
-			notes.append("Shares its in-game name with another object; the page name says which it is")
+			game_name = obj.get("shortdescription", name)
+			notes.append(f"In-game name {game_name!r} is used by other objects too; " + ("this page keeps the plain name" if title == game_name else "the page name adds the part in brackets"))
 		if obj.get("price") is None:
 			notes.append("No price in the object; shown as 0")
 		missing = [s for s in SPECIES if not obj.get(s + "Description")]
