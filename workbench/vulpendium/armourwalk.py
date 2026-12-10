@@ -15,7 +15,8 @@ HEAD = (43, 0)
 CHEST = (43, 0)
 WALK_BOB = [0, -1, 0, 1, 0, -1, 0, 1]
 ARM_WALK_SEQ = [2, 1, 2, 3, 4, 5, 4, 3]
-FRAME_TIME = 0.75 / 8
+# The pace of the walk cycle on the Nicemice species page.
+FRAME_TIME = 0.13
 # The C# tool's eyes: the art's own sea green, with the off-by-one dark eye pixels made one colour.
 EYES = {"313241": "333241", "323241": "333241"}
 
