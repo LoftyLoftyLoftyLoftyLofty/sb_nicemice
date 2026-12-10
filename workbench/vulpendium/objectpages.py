@@ -719,7 +719,7 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes, sources=None, 
 	shops = list(dict.fromkeys(SHOPS[g] for g in sorted(crafted.get(name, ())) if g in SHOPS))
 	lines += shops
 	if name in CRAFTED:
-		lines.append(CRAFTED[name])
+		lines += [CRAFTED[name]] if CRAFTED[name] else []
 	elif shops:
 		pass
 	elif name in crafted:

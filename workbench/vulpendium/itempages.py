@@ -15,8 +15,8 @@ CATEGORIES = {
 	"block": "Block", "codex": "Codex",
 }
 
-# Modder and test items, which get no page.
-DEVELOPER = re.compile(r"^(nicemice_template_.*|nicemice_tail_testing)$")
+# Modder and test items, conversions that are only a better fit for the base game's item, and items being removed, which get no page.
+DEVELOPER = re.compile(r"^(nicemice_template_.*|nicemice_tail_testing|nicemice_bandithat1|nicemice_mooglepom_.*)$")
 
 # Page names for items whose in-game name is made up when they're found.
 TITLES = {
@@ -27,7 +27,14 @@ TITLES = {
 # Where items come from that the mod's files can't show plainly.
 LINES = {
 	"lofty_irisil_silvergoestothestore-codex": "Traded for at the [[Irisa Merchant (Object)|Irisa Merchant]] in the Outpost when the Betabound! mod is installed.",
+	"nicemice_aichip": "Crafted through S.A.I.L. or M.A.U.S. when the Custom SAIL Chips mod is installed.",
+	"nicemice_tail_mouse": "Given to new Nicemice characters.",
+	**{name: "Currently unobtainable." for name in ("nicemice_officecasualchest_f", "nicemice_officecasualchest_m", "nicemice_officecasuallegs_f", "nicemice_officecasuallegs_m", "nicemice_gremlingoggles", "nicemice_afterdarktoken")},
+	**{name: "Worn by Sirene NPCs in the Hylotl Post Office microdungeons when the Sirenes mod is installed. Not available to players under normal circumstances." for name in ("lofty_irisil_sirenemaskhead", "lofty_irisil_sirenemaskchest", "lofty_irisil_sirenemasklegs")},
 }
+
+# Treasure pools that no dungeon file names, and where they're found.
+POOLS = {pool: "Can turn up as loot from a breakable capsule in the [[Irisa Morph Tech Challenge Mission]]." for pool in ("lofty_irisil_irisamorphfieldguide", "lofty_irisil_irisamorphnet", "lofty_irisil_irisamorphclingy")}
 
 GOODS_TRADERS = {"foodgoods": "Food Goods Traders", "medicalgoods": "Medical Goods Traders", "militarygoods": "Military Goods Traders", "electronicgoods": "Electronic Goods Traders"}
 
@@ -260,11 +267,19 @@ def main():
 			box = still.getbbox()
 			picture = op.save_pictures([still.crop(box) if box else still], [0], os.path.join(args.out, "pictures", name), notes)
 		groups = CRAFTED.get(name, ())
-		if groups and not any(g in op.SHOPS or g in op.CRAFTING_GROUPS for g in groups) and name not in op.CRAFTED:
+		if name in LINES and groups:
+			op.CRAFTED[name] = ""
+		elif groups and not any(g in op.SHOPS or g in op.CRAFTING_GROUPS for g in groups) and name not in op.CRAFTED:
 			if line := station_line(groups, all_stations):
 				op.CRAFTED[name] = line
 		body = op.where(name, {"category": None}, {}, sold, looted, CRAFTED, {}, notes, sources, {}, item_names)
-		extra = []
+		extra = list(dict.fromkeys(POOLS[p] for p in sorted(looted.get(name, ())) if p in POOLS))
+		for n in list(notes):
+			if n.startswith("Also in treasure pools: "):
+				left = [p for p in n[len("Also in treasure pools: "):].split(", ") if p not in POOLS]
+				notes.remove(n)
+				if left:
+					notes.append("Also in treasure pools: " + ", ".join(left))
 		if name in LINES:
 			extra.append(LINES[name])
 		if name in sells:
