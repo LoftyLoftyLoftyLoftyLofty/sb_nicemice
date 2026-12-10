@@ -282,8 +282,11 @@ def save_pictures(frames, seconds, out_stem, notes):
 	if len(frames) == 1:
 		frames[0].save(out_stem + ".png")
 		return out_stem + ".png"
+	# GIF can only show a pixel fully solid or fully clear, so see-through animations are lossless WebP instead.
 	if any(sum(f.getchannel("A").histogram()[1:255]) for f in frames):
-		notes.append("Has see-through pixels, which a GIF can only show fully solid or fully clear")
+		notes.append("Animated WebP rather than GIF, to keep its see-through pixels")
+		frames[0].save(out_stem + ".webp", save_all=True, append_images=frames[1:], duration=round(seconds * 1000), loop=0, lossless=True, quality=100, method=6)
+		return out_stem + ".webp"
 	strip = Image.new("RGB", (frames[0].width, frames[0].height * len(frames)))
 	for i, f in enumerate(frames):
 		strip.paste(f.convert("RGB"), (0, i * f.height))
