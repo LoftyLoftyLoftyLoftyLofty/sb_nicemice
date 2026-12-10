@@ -13,8 +13,26 @@ DEFERRED = re.compile(r"^nicemice_(byosdisablespacegen|delayedzerogspawner|shipc
 DUNGEON_PLACES = [
 	(r"nicemice_cargoship", f"[[{CARGO_SHIP}]] space encounters"),
 	(r"nicemice_T(\d+)ship.*", "the tier {0} Nicemice player ship"),
-	(r"nicemice_byos", "the build-your-own Nicemice player ship"),
+	(r"nicemice_byos", "the Nicemice BYOS ship"),
 ]
+
+# Builder and developer objects nobody comes across in play: what their pages say instead of where they're found.
+DEVELOPER = {
+	"nicemice_avoidmarker": "Developer item.",
+	"nicemice_avoidmarker_left": "Developer item.",
+	"nicemice_avoidmarker_right": "Developer item.",
+	"nicemice_configdrivenspawner": "Only available through admin commands.",
+}
+
+CRAFTED = {
+	"nicemice_flag": "Crafted from empty hands and most crafting stations, like any other Starbound flag.",
+}
+
+CRAFTING_GROUPS = {"rail": "the Rail Station"}
+
+# How long an on or off state, or an open or closed container, holds in an animated picture.
+HOLD = 3.0
+TICK = 1 / 60
 
 
 def dungeon_place(name):
@@ -25,7 +43,7 @@ KINDS = {
 	"storage": "storage container",
 	"fridgeStorage": "refrigerated storage container",
 	"nicemice_heatedStorage": "heated storage container",
-	"furniture": "piece of furniture",
+	"furniture": "furniture",
 	"light": "light",
 	"wire": "wired object",
 	"spawner": "spawner",
@@ -37,10 +55,10 @@ KINDS = {
 
 ANCHORS = {
 	"background": "background-anchored",
-	"bottom": "floor-standing",
-	"top": "ceiling-hung",
-	"left": "wall-mounted",
-	"right": "wall-mounted",
+	"bottom": "floor-anchored",
+	"top": "ceiling-anchored",
+	"left": "wall-anchored",
+	"right": "wall-anchored",
 }
 
 NAME_WORDS = {"bg": "Background", "fg": "Foreground", "npc": "NPC", "noanchor": "No Anchor"}
@@ -137,6 +155,17 @@ def ship_tiers():
 			if colour in pixels:
 				tiers.setdefault(name, set()).add(tier)
 	return tiers
+
+
+# The picture each object shows in the Tiled editor, where it has one made for that.
+def previews():
+	tileset = load(os.path.join(MOD, "tilesets", "nicemice_objects.json"))
+	shown = {}
+	for tile, props in sorted(tileset.get("tileproperties", {}).items(), key=lambda t: int(t[0])):
+		image = (tileset.get("tiles", {}).get(tile) or {}).get("image")
+		if props.get("object") and image and os.path.basename(image).startswith("tiled"):
+			shown.setdefault(props["object"], os.path.normpath(os.path.join(MOD, "tilesets", image)))
+	return shown
 
 
 def merchants():
@@ -239,42 +268,113 @@ def stack(layers):
 	return canvas
 
 
+def resolve(base, file):
+	return os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file)
+
+
+# A sprite from the base game isn't in the repo, so the sheet named after the object's folder stands in for it.
+def stand_in(base, ref, notes):
+	file, _, rest = ref.partition(":")
+	if os.path.exists(resolve(base, file.split("?")[0])):
+		return ref
+	local = os.path.basename(base) + ".png"
+	if os.path.exists(os.path.join(base, local)):
+		notes.append(f"Sprite {file} isn't in the repo; used {local}")
+		return f"{local}:{rest}" if rest else local
+	notes.append(f"Missing sprite {rel(resolve(base, file.split('?')[0]))}")
+	return None
+
+
+# Lights and wired objects whose animator switches on and off: on for a while, then off, with the switching frames between.
+def switched(path, obj, orientation, notes):
+	base = os.path.dirname(path)
+	animation = obj.get("animation")
+	if not animation or obj.get("category") not in ("light", "wire") or not os.path.exists(resolve(base, animation)):
+		return None
+	parts_images = orientation.get("animationParts") or obj.get("animationParts") or {}
+	animated = load(resolve(base, animation)).get("animatedParts", {})
+	state_type = next((t for t, spec in animated.get("stateTypes", {}).items() if {"on", "off"} <= set(spec.get("states", {}))), None)
+	if not state_type:
+		return None
+	states = animated["stateTypes"][state_type]["states"]
+	parts = sorted(animated.get("parts", {}).items(), key=lambda p: (p[1].get("properties") or {}).get("zLevel", 0))
+	frames, durations = [], []
+	for state in ("on", "off"):
+		count = states[state].get("frames", 1)
+		cycle = states[state].get("cycle", 0.5)
+		for k in range(1, count + 1):
+			layers = []
+			for part_name, part in parts:
+				image = (((part.get("partStates") or {}).get(state_type) or {}).get(state) or {}).get("properties", {}).get("image") or (part.get("properties") or {}).get("image")
+				if image and part_name in parts_images:
+					file, name = sprite_ref(base, image.replace("<partImage>", parts_images[part_name]), k)
+					if os.path.exists(file):
+						layers.append(frame(file, name, notes))
+			if layers:
+				frames.append(stack(layers))
+				durations.append(HOLD if k == count else cycle / count)
+	return (frames, durations) if len(frames) > 1 else None
+
+
 # The object as placed: a list of frames and how long each shows, in seconds.
-def pictures(path, obj, notes):
+def pictures(path, obj, preview, notes):
 	base = os.path.dirname(path)
 	orientation = (obj.get("orientations") or [{}])[0]
 	refs = [layer["image"] for layer in orientation.get("imageLayers", [])] or [orientation.get(k) for k in ("image", "dualImage", "rightImage", "leftImage") if orientation.get(k)][:1]
 	if any("?" in r for r in refs):
 		notes.append("Sprite has image directives that the picture leaves out")
-	refs = [r for r in refs if os.path.exists(sprite_ref(base, r)[0]) or notes.append(f"Missing sprite {rel(sprite_ref(base, r)[0])}")]
+	refs = [r for r in (stand_in(base, r, notes) for r in refs) if r]
 	if not refs:
-		icon, name = sprite_ref(base, obj.get("inventoryIcon") or "")
-		if obj.get("inventoryIcon") and os.path.exists(icon):
-			notes.append("No placed sprite found; using the inventory icon")
-			return [frame(icon, name, notes)], 0
+		if preview:
+			return [Image.open(preview).convert("RGBA")], [0]
 		notes.append("No picture")
-		return [], 0
+		return [], []
 	count = orientation.get("frames") or 1
 	if count > 1 and any("<frame>" in r for r in refs):
 		frames = [stack([frame(*sprite_ref(base, r, i), notes) for r in refs]) for i in range(count)]
-		return frames, (orientation.get("animationCycle") or 1) / count
+		return frames, [(orientation.get("animationCycle") or 1) / count] * count
+	# Containers show open, close a frame at a time, show closed, then open again.
+	if obj.get("objectType") == "container" and any("<key>" in r for r in refs):
+		keys = len([n for n in sheet(sprite_ref(base, refs[0])[0])[1] if re.fullmatch(r"default\.\d+", n)])
+		if keys > 1:
+			order = [keys - 1, *range(keys - 2, 0, -1), 0, *range(1, keys - 1)]
+			step = (obj.get("frameCooldown") or 5) * TICK
+			frames = [stack([frame(*sprite_ref(base, r.replace("<key>", str(k))), notes) for r in refs]) for k in order]
+			return frames, [HOLD if k in (0, keys - 1) else step for k in order]
+	if result := switched(path, obj, orientation, notes):
+		return result
 	# A base-game animation file isn't here to say how it plays, so a numbered run of frames in the sheet stands in for it.
 	animation = obj.get("animation")
-	if animation and len(refs) == 1:
+	if animation and len(refs) == 1 and not os.path.exists(resolve(base, animation)):
 		file, name = sprite_ref(base, refs[0])
 		run = re.fullmatch(r"(.*)\.(\d+)", name)
-		if run and not os.path.exists(os.path.join(MOD, animation.lstrip("/")) if animation.startswith("/") else os.path.join(base, animation)):
+		if run:
 			boxes = sheet(file)[1]
 			names = [f"{run[1]}.{k}" for k in range(int(run[2]), int(run[2]) + 64) if f"{run[1]}.{k}" in boxes]
 			if len(names) > 1:
-				notes.append(f"Animated from frames {names[0]} to {names[-1]}; the speed is a guess, as its .animation file is from the base game")
-				return [frame(file, n, notes) for n in names], 0.1
-	if animation:
-		notes.append(f"Has an animator ({animation}); the picture is a still")
-	return [stack([frame(*sprite_ref(base, r), notes) for r in refs])], 0
+				cycle = orientation.get("animationCycle")
+				if not cycle:
+					notes.append(f"Plays frames {names[0]} to {names[-1]} at a guessed 0.1 s each, as its .animation file is from the base game")
+				return [frame(file, n, notes) for n in names], [(cycle / len(names)) if cycle else 0.1] * len(names)
+	if preview:
+		return [Image.open(preview).convert("RGBA")], [0]
+	return [stack([frame(*sprite_ref(base, r), notes) for r in refs])], [0]
 
 
-def save_pictures(frames, seconds, out_stem, notes):
+def list_icon(path, obj, out_stem, notes):
+	icon = obj.get("inventoryIcon")
+	if not icon:
+		notes.append("No inventory icon")
+		return None
+	file, name = sprite_ref(os.path.dirname(path), icon)
+	if not os.path.exists(file):
+		notes.append(f"Inventory icon {rel(file)} isn't in the repo")
+		return None
+	frame(file, name, notes).save(out_stem + ".icon.png")
+	return out_stem + ".icon.png"
+
+
+def save_pictures(frames, durations, out_stem, notes):
 	boxes = [f.getbbox() for f in frames if f.getbbox()]
 	if boxes:
 		box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
@@ -285,7 +385,7 @@ def save_pictures(frames, seconds, out_stem, notes):
 	# GIF can only show a pixel fully solid or fully clear, so see-through animations are lossless WebP instead.
 	if any(sum(f.getchannel("A").histogram()[1:255]) for f in frames):
 		notes.append("Animated WebP rather than GIF, to keep its see-through pixels")
-		frames[0].save(out_stem + ".webp", save_all=True, append_images=frames[1:], duration=round(seconds * 1000), loop=0, lossless=True, quality=100, method=6)
+		frames[0].save(out_stem + ".webp", save_all=True, append_images=frames[1:], duration=[round(d * 1000) for d in durations], loop=0, lossless=True, quality=100, method=6)
 		return out_stem + ".webp"
 	strip = Image.new("RGB", (frames[0].width, frames[0].height * len(frames)))
 	for i, f in enumerate(frames):
@@ -296,7 +396,7 @@ def save_pictures(frames, seconds, out_stem, notes):
 		p = f.convert("RGB").quantize(palette=palette, dither=Image.Dither.NONE)
 		p.paste(255, mask=f.getchannel("A").point(lambda a: 255 if a < 128 else 0))
 		indexed.append(p)
-	indexed[0].save(out_stem + ".gif", save_all=True, append_images=indexed[1:], duration=round(seconds * 1000), loop=0, disposal=2, transparency=255, optimize=False)
+	indexed[0].save(out_stem + ".gif", save_all=True, append_images=indexed[1:], duration=[round(d * 1000) for d in durations], loop=0, disposal=2, transparency=255, optimize=False)
 	return out_stem + ".gif"
 
 
@@ -309,12 +409,29 @@ def tier_list(tiers):
 		if len(numbered) > 2 and [int(t[1:]) for t in numbered] == list(range(int(numbered[0][1:]), int(numbered[-1][1:]) + 1)):
 			text = f"tiers {numbered[0][1:]} to {numbered[-1][1:]}"
 	if "BYOS" in tiers:
-		text = f"{text} and the build-your-own ship" if text else "the build-your-own ship"
+		text = f"{text} and BYOS" if text else "BYOS"
 	return text
 
 
+ANCHOR_ORDER = ["floor- and ceiling-anchored", "floor-anchored", "wall-anchored", "ceiling-anchored", "background-anchored", "anchorless"]
+
+
+# Orientations that sit on a foreground block (fgAnchors) aren't described.
+def anchor_text(obj):
+	labels = set()
+	for orientation in obj.get("orientations") or [{}]:
+		anchors = orientation.get("anchors") or []
+		if not anchors and (orientation.get("fgAnchors") or orientation.get("bgAnchors")):
+			continue
+		labels.add("floor- and ceiling-anchored" if {"top", "bottom"} <= set(anchors) else ANCHORS.get(anchors[0], "anchorless") if anchors else "anchorless")
+	labels = [l for l in ANCHOR_ORDER if l in labels] or ["anchorless"]
+	return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + ", or " + labels[-1]
+
+
 def where(name, obj, placed, sold, looted, crafted, tiers, notes):
-	sentences, linked = [], False
+	if name in DEVELOPER:
+		return DEVELOPER[name]
+	lines, linked = [], False
 	# Only the first mention of the ship links to it.
 	def place(text):
 		nonlocal linked
@@ -322,40 +439,44 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 			return text.replace(f"[[{CARGO_SHIP}]]", CARGO_SHIP)
 		linked = f"[[{CARGO_SHIP}]]" in text
 		return text
-	anchors = ((obj.get("orientations") or [{}])[0]).get("anchors") or []
-	what = " ".join(filter(None, [ANCHORS.get(anchors[0]) if anchors else None, KINDS.get(obj.get("category", ""), "object")]))
+	what = f"{anchor_text(obj)} {KINDS.get(obj.get('category', ''), 'object')}"
 	dungeons = sorted(placed.get(name, ()))
 	known = list(dict.fromkeys(p for p in map(dungeon_place, dungeons) if p))
 	if unknown := [d for d in dungeons if not dungeon_place(d)]:
 		notes.append("Also placed in: " + ", ".join(unknown))
 	if known:
-		sentences.append(place(f"This {what} can be found in {' and '.join(known)}."))
+		lines.append(place(f"This {what} can be found in {' and '.join(known)}."))
 	if name in tiers:
-		sentences.append(f"It comes built into Nicemice player ships at {tier_list(tiers[name])}.")
-	if "nicemice_maus_quartermaster" in sold.get(name, ()):
-		sentences.append(place(f"The M.A.U.S. Quartermaster aboard the [[{CARGO_SHIP}]] sells it."))
-	if other := sorted(p for p in sold.get(name, ()) if p != "nicemice_maus_quartermaster"):
-		notes.append("Also sold by: " + ", ".join(other))
+		lines.append("Built into Nicemice BYOS ships." if tiers[name] == {"BYOS"} else f"Built into Nicemice player ships at {tier_list(tiers[name])}.")
 	pools = looted.get(name, set())
-	if any("cargoship" in p for p in pools):
-		sentences.append(place(f"It can turn up as loot aboard the [[{CARGO_SHIP}]]."))
+	if not known and any("cargoship" in p for p in pools):
+		lines.append(place(f"Can turn up as loot in the [[{CARGO_SHIP}]]."))
 	if "nicemiceStarterShipLockerTreasure" in pools:
-		sentences.append("New Nicemice characters find it in their ship locker.")
+		lines.append("Found in the ship locker of new Nicemice characters.")
 	if other := sorted(p for p in pools if "cargoship" not in p and p != "nicemiceStarterShipLockerTreasure"):
 		notes.append("Also in treasure pools: " + ", ".join(other))
-	if name in crafted:
-		sentences.append("It can be crafted.")
-		notes.append("Crafting groups: " + (", ".join(sorted(crafted[name])) or "none") + "; say where it's crafted")
+	if "nicemice_maus_quartermaster" in sold.get(name, ()):
+		lines.append(place(f"Sold by M.A.U.S. Quartermasters on the [[{CARGO_SHIP}]]."))
+	if other := sorted(p for p in sold.get(name, ()) if p != "nicemice_maus_quartermaster"):
+		notes.append("Also sold by: " + ", ".join(other))
+	if name in CRAFTED:
+		lines.append(CRAFTED[name])
+	elif name in crafted:
+		stations = [CRAFTING_GROUPS[g] for g in sorted(crafted[name]) if g in CRAFTING_GROUPS]
+		lines.append(f"Crafted at {' or '.join(stations)}." if stations else "Can be crafted.")
+		if not stations:
+			notes.append("Crafting groups: " + (", ".join(sorted(crafted[name])) or "none") + "; say where it's crafted")
 	if "nsfw" in (obj.get("colonyTags") or []):
-		sentences.append("It is only available through admin commands.")
-	if not sentences:
+		lines.append("Only available through admin commands.")
+	if not lines:
 		notes.append("Nowhere found: no placement, merchant, loot or recipe")
-	return " ".join(sentences)
+	return "\n".join(lines)
 
 
 def profile(obj):
 	rows = [
 		{"kind": "heading", "label": "Object Properties"},
+		{"kind": "field", "label": "Spawn ID", "value": obj["objectName"]},
 		{"kind": "field", "label": "Rarity", "value": str(obj.get("rarity", "Common"))},
 		{"kind": "field", "label": "Price", "value": str(obj.get("price", 0))},
 		{"kind": "heading", "label": "Descriptions"},
@@ -399,7 +520,7 @@ def main():
 
 	found = [(p, o) for p, o in objects() if not DEFERRED.match(o["objectName"])]
 	deferred = sorted(o["objectName"] for _, o in objects() if DEFERRED.match(o["objectName"]))
-	placed, sold, looted, crafted, tiers = placements(), merchants(), treasure(), recipes(), ship_tiers()
+	placed, sold, looted, crafted, tiers, shown = placements(), merchants(), treasure(), recipes(), ship_tiers(), previews()
 	names = page_names(found)
 	pages = []
 	for path, obj in found:
@@ -414,12 +535,15 @@ def main():
 		missing = [s for s in SPECIES if not obj.get(s + "Description")]
 		if missing:
 			notes.append("No description for: " + ", ".join(missing))
-		frames, seconds = pictures(path, obj, notes)
-		image_file = os.path.relpath(save_pictures(frames, seconds, os.path.join(args.out, "pictures", name), notes), args.out) if frames else None
+		frames, durations = pictures(path, obj, shown.get(name), notes)
+		image_file = os.path.relpath(save_pictures(frames, durations, os.path.join(args.out, "pictures", name), notes), args.out) if frames else None
+		icon = list_icon(path, obj, os.path.join(args.out, "pictures", name), notes)
+		icon_file = os.path.relpath(icon, args.out) if icon else None
 		pages.append({
 			"object": name,
 			"source": rel(path),
 			"picture": image_file,
+			"icon": icon_file,
 			"notes": notes,
 			"payload": {
 				"type": "item",
@@ -436,13 +560,34 @@ def main():
 	print(f"{len(pages)} pages, {len(deferred)} deferred, {sum(1 for p in pages if p['notes'])} with notes")
 
 
+STAR_COLORS = {"red": "#ff4942", "orange": "#ffb42f", "yellow": "#ffef1e", "green": "#4fe646", "blue": "#2660ff", "indigo": "#4b0082", "violet": "#a077ff", "black": "#000", "magenta": "#dd5cf9", "darkmagenta": "#8e2190", "cyan": "#00dce9", "darkcyan": "#0089a5", "cornflowerblue": "#6495ed", "gray": "#a0a0a0", "lightgray": "#c0c0c0", "darkgray": "#808080", "darkgreen": "#008000", "pink": "#ffa2bb", "clear": "transparent"}
+
+
+# Escaped text with Starbound colour codes drawn as Vulpendium draws them.
+def star_html(text):
+	out, open_span = [], False
+	for piece in re.split(r"(\^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]+);)", text):
+		code = re.fullmatch(r"\^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+);", piece)
+		name = code[1].lower() if code else None
+		if name and (name in STAR_COLORS or name in ("white", "reset") or (name.startswith("#") and len(name) - 1 in (3, 4, 6, 8))):
+			out.append("</span>" if open_span else "")
+			open_span = name not in ("white", "reset")
+			out.append(f'<span style="color:{STAR_COLORS.get(name, name)}">' if open_span else "")
+		elif name in ("shadow", "noshadow", "set"):
+			continue
+		else:
+			out.append(html.escape(piece))
+	return "".join(out) + ("</span>" if open_span else "")
+
+
 def write_review(out, pages, deferred):
+	def data_uri(file):
+		with open(os.path.join(out, file), "rb") as f:
+			return f'data:image/{file.rsplit(".", 1)[1]};base64,{base64.b64encode(f.read()).decode()}'
 	def img(page):
 		if not page["picture"]:
 			return '<div class="noimg">no picture</div>'
-		with open(os.path.join(out, page["picture"]), "rb") as f:
-			data = base64.b64encode(f.read()).decode()
-		return f'<img src="data:image/{page["picture"].rsplit(".", 1)[1]};base64,{data}" alt="">'
+		return f'<img src="{data_uri(page["picture"])}" alt="">'
 	def rows(profile):
 		cells, tags = [], []
 		for r in profile:
@@ -451,19 +596,20 @@ def write_review(out, pages, deferred):
 			elif r["kind"] == "heading":
 				cells.append(f'<tr><th colspan="2">{html.escape(r["label"])}</th></tr>')
 			else:
-				cells.append(f'<tr><td class="k">{html.escape(r["label"])}</td><td>{html.escape(r["value"])}</td></tr>')
+				cells.append(f'<tr><td class="k">{html.escape(r["label"])}</td><td>{star_html(r["value"])}</td></tr>')
 		return "".join(cells) + (f'<tr><td colspan="2">{"".join(tags)}</td></tr>' if tags else "")
 	cards = []
 	for p in pages:
 		pl = p["payload"]
-		body = re.sub(r"\[\[([^\]|]+)\]\]", r'<a>\1</a>', html.escape(pl["body"]))
+		body = re.sub(r"\[\[([^\]|]+)\]\]", r'<a>\1</a>', html.escape(pl["body"])).replace("\n", "<br>")
+		icon = f'<img class="icon" src="{data_uri(p["icon"])}" alt="">' if p.get("icon") else '<span class="icon none"></span>'
 		notes = "".join(f"<li>{html.escape(n)}</li>" for n in p["notes"])
 		cards.append(f'''<article{' class="flag"' if p["notes"] else ''}>
 	<div class="pic">{img(p)}</div>
 	<div class="info">
-		<h2>{html.escape(pl["name"])}{' <span class="adult">Adult</span>' if pl["rating"] == "adult" else ''}</h2>
+		<h2>{icon}{html.escape(pl["name"])}{' <span class="adult">Adult</span>' if pl["rating"] == "adult" else ''}</h2>
 		<p class="id">{html.escape(p["object"])}</p>
-		<p class="summary">{html.escape(pl["summary"])}</p>
+		<p class="summary">{star_html(pl["summary"])}</p>
 		<p class="body">{body or '<em>No location sentence</em>'}</p>
 		{f'<ul class="notes">{notes}</ul>' if notes else ''}
 		<details><summary>Profile</summary><table>{rows(pl["profile"])}</table></details>
@@ -480,7 +626,9 @@ article.flag {{ border-color: #c9953b; }}
 .pic {{ display: flex; align-items: center; justify-content: center; background: #140d0f; border-radius: 6px; min-height: 120px; }}
 .pic img {{ image-rendering: pixelated; max-width: 150px; max-height: 220px; min-width: 64px; }}
 .noimg {{ color: #b9a89c; font-size: 13px; }}
-h2 {{ margin: 0; font-size: 17px; color: #e7b75f; }}
+h2 {{ margin: 0; font-size: 17px; color: #e7b75f; display: flex; align-items: center; gap: 8px; }}
+h2 .icon {{ width: 32px; height: 32px; image-rendering: pixelated; object-fit: contain; }}
+h2 .icon.none {{ display: inline-block; border: 1px dashed #5a4630; }}
 .id {{ margin: 0 0 6px; font: 12px ui-monospace, monospace; color: #9c8b80; }}
 .summary {{ margin: 0 0 6px; }}
 .body {{ margin: 0 0 6px; color: #d6c8bd; }}
