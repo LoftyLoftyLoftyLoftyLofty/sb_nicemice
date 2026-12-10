@@ -91,6 +91,7 @@ PROFILES = {
 }
 globals().update(PROFILES["nicemice"])
 CARGO_SHIP = "M.A.U.S. Cargo Ship"
+VANILLA = os.environ.get("VANILLA_ASSETS")
 
 # How long an on or off state, or an open or closed container, holds in an animated picture.
 HOLD = 3.0
@@ -391,7 +392,11 @@ def sheet(path):
 		folders = [os.path.dirname(path)]
 		while folders[-1] != MOD and os.path.dirname(folders[-1]) != folders[-1] and folders[-1].startswith(MOD):
 			folders.append(os.path.dirname(folders[-1]))
-		frames_file = next((f for f in [stem + ".frames"] + [os.path.join(d, "default.frames") for d in folders] if os.path.exists(f)), None)
+		candidates = [stem + ".frames"] + [os.path.join(d, "default.frames") for d in folders]
+		# Base-game assets mirrored at their own paths stand in for what the mod leaves to the base game.
+		if VANILLA:
+			candidates += [os.path.join(VANILLA, os.path.relpath(d, MOD), "default.frames") for d in folders]
+		frames_file = next((f for f in candidates if os.path.exists(f)), None)
 		boxes, aliases = {}, {}
 		# Armour icon sheets use the base game's layout: head, chest, pants and back.
 		if not frames_file and os.path.basename(path) == "icons.png" and image.size == (64, 16):

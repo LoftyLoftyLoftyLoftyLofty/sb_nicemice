@@ -15,8 +15,147 @@ CATEGORIES = {
 	"block": "Block", "codex": "Codex",
 }
 
-# Modder and test items, which say this instead of where they're found.
+# Modder and test items, which get no page.
 DEVELOPER = re.compile(r"^(nicemice_template_.*|nicemice_tail_testing)$")
+
+# Page names for items whose in-game name is made up when they're found.
+TITLES = {
+	"nicemice_generatedweapon_techstaff": "Nicemice Techstaff",
+	"nicemice_generatedweapon_techstaff_medic": "Nicemice Medic Techstaff",
+}
+
+# Where items come from that the mod's files can't show plainly.
+LINES = {
+	"lofty_irisil_silvergoestothestore-codex": "Traded for at the [[Irisa Merchant (Object)|Irisa Merchant]] in the Outpost when the Betabound! mod is installed.",
+}
+
+GOODS_TRADERS = {"foodgoods": "Food Goods Traders", "medicalgoods": "Medical Goods Traders", "militarygoods": "Military Goods Traders", "electronicgoods": "Electronic Goods Traders"}
+
+
+def plain(text):
+	return re.sub(r"\^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+);", "", text or "").strip()
+
+
+# Every crafting station, base game and mod, as (chain, stage, name, recipe groups it shows).
+def stations():
+	found = []
+	paths = glob.glob(os.path.join(op.MOD, "objects", "**", "*.object"), recursive=True)
+	if op.VANILLA:
+		paths += glob.glob(os.path.join(op.VANILLA, "objects", "**", "*.object"), recursive=True)
+	for path in sorted(paths):
+		data = op.load(path)
+		stages = data.get("upgradeStages") or [{"interactData": data.get("interactData")}]
+		for i, stage in enumerate(stages):
+			interact = stage.get("interactData")
+			if not isinstance(interact, dict):
+				continue
+			name = plain((stage.get("itemSpawnParameters") or {}).get("shortdescription") or data.get("shortdescription"))
+			groups = interact.get("filter") or [os.path.splitext(os.path.basename(interact.get("config") or ""))[0]]
+			found.append((path, i, name, set(groups)))
+			# A fully upgraded station takes addons, each a station of its own.
+			for addon in (stage.get("addonConfig") or data.get("addonConfig") or {}).get("usesAddons") or []:
+				extra = (addon.get("addonData") or {}).get("interactData") or {}
+				title = plain((((extra.get("paneLayoutOverride") or {}).get("windowtitle") or {}).get("title")))
+				if title and extra.get("filter"):
+					found.append((path, i + 1, title, set(extra["filter"])))
+	return found
+
+
+def station_line(groups, all_stations):
+	chains = {}
+	for chain, stage, name, shown in all_stations:
+		if shown & set(groups):
+			chains.setdefault(chain, []).append((stage, name))
+	parts = []
+	for chain, matches in sorted(chains.items(), key=lambda c: (-len(c[1]), c[0])):
+		matches.sort()
+		parts.append(f"the {matches[0][1]}" + (" and its upgrades" if len(matches) > 1 else ""))
+	return f"Crafted at {', or '.join(parts)}." if parts else None
+
+
+# Base-game or mod gear that a Nicemice character's equipment turns into this.
+def conversions():
+	found = {}
+	for path in glob.glob(os.path.join(op.MOD, "**", "*"), recursive=True):
+		if "/.git/" in path or not os.path.isfile(path) or path.endswith(".png"):
+			continue
+		if path.endswith(".patch"):
+			ops = op.load(path)
+			ops = [o for group in ops for o in (group if isinstance(group, list) else [group])]
+			for o in ops:
+				if o.get("path") == "/nicemice_convertForNicemice":
+					found.setdefault(o["value"], []).append((None, op.rel(path)[:-len(".patch")]))
+		elif path.endswith(EXTENSIONS):
+			data = op.load(path)
+			if data.get("nicemice_convertForNicemice"):
+				found.setdefault(data["nicemice_convertForNicemice"], []).append((data.get("itemName"), op.rel(path)))
+	return found
+
+
+def conversion_line(sources, page_title):
+	mod_items = [n for n, _ in sources if n]
+	if mod_items and len(mod_items) == len(sources):
+		return f"A Nicemice character who equips {op.joined(f'[[{page_title(n)}]]' for n in mod_items)} gets this instead."
+	return "Base-game gear turns into this when a Nicemice character equips it."
+
+
+# Goods traders on space stations that sell this, and those that buy it.
+def goods_traders():
+	sells, buys = {}, {}
+	for path in glob.glob(os.path.join(op.MOD, "npcs", "**", "*.npctype*"), recursive=True):
+		data = op.load(path)
+		stem = os.path.basename(path).split(".")[0]
+		if path.endswith(".patch"):
+			for o in data:
+				if o.get("path") == "/scriptConfig/sellOptions/-":
+					sells.setdefault(o["value"], []).append(GOODS_TRADERS.get(stem.replace("trader", ""), stem))
+			continue
+		gui = (data.get("scriptConfig") or {}).get("guiConfig") or {}
+		title = plain(((gui.get("gui") or {}).get("windowtitle") or {}).get("title"))
+		if gui.get("buyItem") and title:
+			buys.setdefault(gui["buyItem"], []).append(title + "s")
+	return sells, buys
+
+
+# A generated weapon's icon is its parts drawn together, the first variant of each.
+def weapon_icon(path, data, out_stem, notes):
+	config = (data.get("builderConfig") or [None])[0]
+	if data.get("inventoryIcon") or not config or not config.get("iconDrawables"):
+		return None
+	element = config.get("elementalType") or data.get("elementalType") or "physical"
+	element = element[0] if isinstance(element, list) else element
+	parts = config.get("animationParts") or {}
+
+	def image(spec, suffix=""):
+		ref = spec["path"].replace("<elementalType>", element).replace("<variant>", ("1" if spec.get("variants") else "") + suffix)
+		file = op.resolve(os.path.dirname(path), ref)
+		return Image.open(file).convert("RGBA") if os.path.exists(file) else None
+
+	# Gun parts sit side by side in order; everything else is drawn centred on the same spot.
+	centres, x = {}, 0
+	for part in config.get("gunParts") or []:
+		width = image(parts[part]).width
+		centres[part] = x + width / 2
+		x += width
+	layers = []
+	for part in config["iconDrawables"]:
+		spec = parts[part]
+		if spec.get("paletteSwap"):
+			notes.append(f"Icon part {part!r} takes a random palette swap, which the picture leaves out")
+		for layer in (image(spec), image(spec, "fullbright")):
+			if layer:
+				layers.append((centres.get(part, 0) - layer.width / 2, -layer.height / 2, layer))
+	left, top = min(l for l, t, i in layers), min(t for l, t, i in layers)
+	width = max(l + i.width for l, t, i in layers) - left
+	height = max(t + i.height for l, t, i in layers) - top
+	canvas = Image.new("RGBA", (round(width), round(height)))
+	for l, t, layer in layers:
+		canvas.alpha_composite(layer, (round(l - left), round(t - top)))
+	side = max(canvas.size)
+	square = Image.new("RGBA", (side, side))
+	square.paste(canvas, ((side - canvas.width) // 2, side - canvas.height))
+	square.save(out_stem + ".icon.png")
+	return out_stem + ".icon.png"
 
 
 def items():
@@ -76,10 +215,9 @@ def profile(data, variant_ids, item_names):
 	return rows
 
 
-# A codex's pages become the entry's text, without colour codes.
+# A codex's pages become the entry's text, one entry page each.
 def codex_text(data):
-	pages = data.get("contentPages") or []
-	return "\n\n---page---\n\n".join(re.sub(r"\^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+);", "", page).strip() for page in pages)
+	return "\n\n---page---\n\n".join(page.strip() for page in data.get("contentPages") or [])
 
 
 CRAFTED = {}
@@ -96,13 +234,17 @@ def main():
 
 	found = items()
 	bases, orphans = variants(found)
-	pages_of = [(p, d) for p, d in found if "/variants/" not in p]
+	pages_of = [(p, d) for p, d in found if "/variants/" not in p and not DEVELOPER.match(d["itemName"])]
 	op.placements()
 	sold, looted = op.merchants(), op.treasure()
 	CRAFTED.update(op.recipes())
 	item_names = op.item_names()
 	sources = op.loot_sources(op.MAPS, item_names)
 	names = op.page_names([(p, {**d, "objectName": d["itemName"]}) for p, d in pages_of])
+	names.update({n: (t, False) for n, t in TITLES.items() if n in names})
+	all_stations = stations()
+	converted = conversions()
+	sells, buys = goods_traders()
 	pages = []
 	for path, data in pages_of:
 		name = data["itemName"]
@@ -111,17 +253,29 @@ def main():
 		title, renamed = names[name]
 		if renamed:
 			notes.append(f"In-game name {data.get('shortdescription')!r} is used by other items too; " + ("this page keeps the plain name" if title == data.get("shortdescription") else "the page name adds the part in brackets"))
-		icon = op.list_icon(path, data, os.path.join(args.out, "pictures", name), notes)
+		icon = weapon_icon(path, data, os.path.join(args.out, "pictures", name), notes) or op.list_icon(path, data, os.path.join(args.out, "pictures", name), notes)
 		picture = None
 		if icon:
 			still = Image.open(icon).convert("RGBA")
 			box = still.getbbox()
 			picture = op.save_pictures([still.crop(box) if box else still], [0], os.path.join(args.out, "pictures", name), notes)
-		if DEVELOPER.match(name):
-			body = "Developer item."
-		else:
-			body = op.where(name, {"category": None}, {}, sold, looted, CRAFTED, {}, notes, sources, {}, item_names)
-			notes[:] = [n for n in notes if not n.startswith("Nowhere found")] + (["Nowhere found: no merchant, loot, drop or recipe"] if not body else [])
+		groups = CRAFTED.get(name, ())
+		if groups and not any(g in op.SHOPS or g in op.CRAFTING_GROUPS for g in groups) and name not in op.CRAFTED:
+			if line := station_line(groups, all_stations):
+				op.CRAFTED[name] = line
+		body = op.where(name, {"category": None}, {}, sold, looted, CRAFTED, {}, notes, sources, {}, item_names)
+		extra = []
+		if name in LINES:
+			extra.append(LINES[name])
+		if name in sells:
+			extra.append(f"Sold by {op.joined(sells[name])} on space stations.")
+		if name in buys:
+			extra.append(f"{op.joined(buys[name])} on space stations buy it.")
+		if name in converted:
+			extra.append(conversion_line(converted[name], lambda n: names[n][0] if n in names else n))
+			notes.append("Converted from: " + ", ".join(src for _, src in converted[name]))
+		body = "\n".join(filter(None, [body] + extra))
+		notes[:] = [n for n in notes if not n.startswith("Nowhere found")] + (["Nowhere found: no merchant, loot, drop or recipe"] if not body else [])
 		if data.get("category") == "codex":
 			body = (body + "\n\n---\n\n" if body else "") + codex_text(data)
 		notes += list(dict.fromkeys(op.CASE_FIXES))
