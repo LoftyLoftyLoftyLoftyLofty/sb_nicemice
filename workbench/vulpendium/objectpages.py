@@ -426,6 +426,11 @@ def frame(path, name, notes):
 	if not boxes or not name:
 		return image
 	for candidate in (name, aliases.get(name), re.sub(r"\.0$", ".1", name), aliases.get(re.sub(r"\.0$", ".1", name)), aliases.get(name.rsplit(".", 1)[0] + ".default")):
+		# An alias can name another alias.
+		for _ in range(8):
+			if candidate in boxes or candidate not in aliases:
+				break
+			candidate = aliases[candidate]
 		if candidate in boxes:
 			return image.crop(boxes[candidate])
 	notes.append(f"No frame named {name!r} in {rel(path)}; used its first frame")
@@ -449,7 +454,13 @@ def stack(layers):
 
 
 def resolve(base, file):
-	return on_disk(os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file))
+	found = on_disk(os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file))
+	# What the mod leaves to the base game comes from the mirrored base-game assets, if they have it.
+	if VANILLA and not os.path.exists(found) and found.startswith(MOD + os.sep):
+		mirrored = os.path.join(VANILLA, os.path.relpath(found, MOD))
+		if os.path.exists(mirrored):
+			return mirrored
+	return found
 
 
 CASE_FIXES = []
