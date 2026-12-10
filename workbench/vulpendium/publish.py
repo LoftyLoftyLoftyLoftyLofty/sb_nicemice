@@ -10,7 +10,7 @@ import urllib.request
 # The environment overrides are for trying it on a local server.
 SITE = os.environ.get("VULPENDIUM_API", "https://vulpendium.com/api")
 TOKEN = os.environ.get("VULPENDIUM_TOKEN")
-WORLD = "nicemice"
+WORLD = os.environ.get("VULPENDIUM_WORLD", "nicemice")
 SECTION = os.environ.get("VULPENDIUM_SECTION", "01a25dd4-737e-7000-945f-84081e6a3e98")
 PACE = float(os.environ.get("VULPENDIUM_PACE", 2.1))
 
@@ -50,6 +50,9 @@ def main():
 	for page in pages:
 		payload = dict(page["payload"])
 		old = existing.get(payload["name"])
+		# Only ever update a page of the same kind, never a character or setting that shares the name.
+		if old and old.get("type") != payload["type"]:
+			raise SystemExit(f"{payload['name']!r} is already a {old.get('type')} page in this world; rename the object page first")
 		print(("update " if old else "create ") + payload["name"])
 		if not go:
 			continue

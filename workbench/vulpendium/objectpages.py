@@ -40,6 +40,7 @@ PROFILES = {
 		"CRAFTING_GROUPS": {"rail": "the Rail Station"},
 		"SHOPS": {},
 		"BIOMES": {},
+		"RENAMED": {},
 	},
 	"irisil": {
 		"MOD": os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "loftyloftyloftyloftylofty", "sb_irisil")),
@@ -60,24 +61,29 @@ PROFILES = {
 			(r"dungeoncrawler|lofty_irisil_dungeoncrawler", "Glitch dungeon crawler castles"),
 			(r"lofty_irisil_challengerooms_pickmeup", "the Pick Me Up challenge room"),
 			(r"lofty_irisil_challengerooms_threadtheneedle", "the Thread The Needle challenge room"),
-			(r"lofty_irisil_bastetdungeon", "the Bastet lair"),
+			(r"lofty_irisil_bastetdungeon", "the [[Grand Pyramid]]"),
 			(r"lofty_irisil_alpacairisillair", "the Alpaca irisil lair"),
 			(r"lofty_irisil_fleshlair", "the flesh irisil lair"),
 			(r"lofty_irisil_eyehoard", "irisil eye hoards"),
-			(r"lofty_irisil_techchallenge_irisamorph", "the Irisamorph tech challenge"),
+			(r"lofty_irisil_techchallenge_irisamorph", "the [[Irisa Morph Tech Challenge Mission]]"),
 			(r"lofty_irisil_fisheye", "the Fisheye space encounter"),
-			(r"lofty_irisil_miniknoglab", "the Miniknog lab space encounter"),
+			(r"lofty_irisil_miniknoglab", "the Miniknog Asteroid"),
 			(r"lofty_irisil_spacestation_exoticanimals", "Exotic Animal Goods space stations"),
 		],
 		"GUESS_PLACES": True,
 		"SHIP_DUNGEONS": [],
-		"DEVELOPER": {},
+		"DEVELOPER": {
+			"lofty_irisil_modfriendlynpcspawner": "Developer item.",
+			"lofty_irisil_villagebuildingspawner": "Developer item.",
+		},
 		"CRAFTED": {},
 		"PICTURES": {},
 		"ON_ONLY": NEVER,
 		"CRAFTING_GROUPS": {},
 		"SHOPS": {"lofty_irisil_irishop": "Traded for at the [[Irisa Merchant]] in the Outpost.", "lofty_irisil_irishop_special": "Traded for at the [[Irisa Merchant]] in the Outpost."},
 		"BIOMES": {r".*corelayer": "planet core layers"},
+		# Page names that would clash with the world's character pages.
+		"RENAMED": {"lofty_irisil_bastetnpc": "Bastet (Object)", "lofty_irisil_irisamerchantv1": "Irisa Merchant (Object)"},
 	},
 }
 globals().update(PROFILES["nicemice"])
@@ -674,7 +680,9 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes, sources=None, 
 		lines.append("Found in the ship locker of new Nicemice characters.")
 	other = sorted(p for p in pools if "cargoship" not in p and p != "nicemiceStarterShipLockerTreasure")
 	monsters = sorted({who for p in other for kind, who in sources.get(p, ()) if kind == "monster"})
-	if monsters:
+	if monsters and obj.get("category") == "bug":
+		lines.append(f"Obtained by using a Bug Net on a {joined(monsters)}.")
+	elif monsters:
 		lines.append(f"Can drop from {joined(f'[[{m}]]' for m in monsters)}.")
 	containers = list(dict.fromkeys(p for p in (place_name(d, notes) for pool in other for kind, d in sorted(sources.get(pool, ())) if kind == "dungeon") if p))
 	if containers:
@@ -775,13 +783,14 @@ def main():
 		notes = []
 		CASE_FIXES.clear()
 		title, renamed = names[name]
+		title = RENAMED.get(name, title)
 		if renamed:
 			game_name = obj.get("shortdescription", name)
 			notes.append(f"In-game name {game_name!r} is used by other objects too; " + ("this page keeps the plain name" if title == game_name else "the page name adds the part in brackets"))
 		if obj.get("price") is None:
 			notes.append("No price in the object; shown as 0")
 		missing = [s for s in SPECIES if not obj.get(s + "Description")]
-		if missing:
+		if missing and obj.get("category") != "actionFigure":
 			notes.append("No description for: " + ", ".join(missing))
 		frames, durations = pictures(path, obj, shown.get(name), notes) if name not in PICTURES else ([Image.open(os.path.join(os.path.dirname(path), PICTURES[name])).convert("RGBA")], [0])
 		image_file = os.path.relpath(save_pictures(frames, durations, os.path.join(args.out, "pictures", name), notes), args.out) if frames else None
