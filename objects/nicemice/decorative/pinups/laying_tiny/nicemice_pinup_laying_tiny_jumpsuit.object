@@ -18,7 +18,7 @@
   "novakidDescription" : "They're gettin' real creative with their target practice posters lately.",
   "nicemiceDescription" : "Modelz like her are zo popular vith ot'er zpeciez zat fleet command treatz ze likenezzez az ztrategic azzetz.",
 
-  "inventoryIcon" : "nicemice_pinup_laying_jumpsuit_icon.png",
+  "inventoryIcon" : "nicemice_pinup_laying_jumpsuit_tinyicon.png",
   "orientations" : [
     {
       "image" : "nicemice_pinup_laying_tiny_jumpsuit.png",
