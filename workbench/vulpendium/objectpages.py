@@ -387,8 +387,15 @@ def sheet(path):
 	if path not in _sheets:
 		image = Image.open(path).convert("RGBA")
 		stem = os.path.splitext(path)[0]
-		frames_file = next((f for f in (stem + ".frames", os.path.join(os.path.dirname(path), "default.frames")) if os.path.exists(f)), None)
+		# Starbound looks for the sheet's own .frames, then default.frames in its folder and each folder above it.
+		folders = [os.path.dirname(path)]
+		while folders[-1] != MOD and os.path.dirname(folders[-1]) != folders[-1] and folders[-1].startswith(MOD):
+			folders.append(os.path.dirname(folders[-1]))
+		frames_file = next((f for f in [stem + ".frames"] + [os.path.join(d, "default.frames") for d in folders] if os.path.exists(f)), None)
 		boxes, aliases = {}, {}
+		# Armour icon sheets use the base game's layout: head, chest, pants and back.
+		if not frames_file and os.path.basename(path) == "icons.png" and image.size == (64, 16):
+			boxes = {name: (x * 16, 0, x * 16 + 16, 16) for x, name in enumerate(("head", "chest", "pants", "back"))}
 		if frames_file:
 			frames = load(frames_file)
 			aliases = frames.get("aliases") or {}
@@ -769,6 +776,12 @@ def page_names(found):
 	return names
 
 
+def globals_from(mod, root=None):
+	globals().update(PROFILES[mod])
+	if root:
+		globals()["MOD"] = os.path.abspath(root)
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("out", help="Folder for pages.json, the pictures and review.html")
@@ -776,9 +789,7 @@ def main():
 	parser.add_argument("--root", help="The mod's folder, if not where the profile expects it")
 	parser.add_argument("--deferred", action="store_true", help="Build only the objects held back for spot checks")
 	args = parser.parse_args()
-	globals().update(PROFILES[args.mod])
-	if args.root:
-		globals()["MOD"] = os.path.abspath(args.root)
+	globals_from(args.mod, args.root)
 	os.makedirs(os.path.join(args.out, "pictures"), exist_ok=True)
 
 	held = lambda o: bool(DEFERRED.match(o["objectName"]))
@@ -849,7 +860,7 @@ def star_html(text):
 	return "".join(out) + ("</span>" if open_span else "")
 
 
-def write_review(out, pages, deferred):
+def write_review(out, pages, deferred, kind="object"):
 	def data_uri(file):
 		with open(os.path.join(out, file), "rb") as f:
 			return f'data:image/{file.rsplit(".", 1)[1]};base64,{base64.b64encode(f.read()).decode()}'
@@ -885,7 +896,7 @@ def write_review(out, pages, deferred):
 	</div>
 </article>''')
 	doc = f'''<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>{html.escape(TITLE)} object pages: dry run</title>
+<html lang="en"><head><meta charset="utf-8"><title>{html.escape(TITLE)} {kind} pages: dry run</title>
 <style>
 body {{ font: 15px/1.45 system-ui, sans-serif; background: #1d1316; color: #eadfd6; margin: 0; padding: 24px; }}
 h1 {{ margin: 0 0 4px; }}
@@ -911,7 +922,7 @@ td {{ padding: 1px 12px 1px 0; vertical-align: top; }}
 td.k {{ color: #9c8b80; white-space: nowrap; }}
 .tag {{ display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border: 1px solid #5a4630; border-radius: 99px; color: #8fb8ff; }}
 </style></head><body>
-<h1>{html.escape(TITLE)} object pages: dry run</h1>
+<h1>{html.escape(TITLE)} {kind} pages: dry run</h1>
 <p class="lede">{len(pages)} pages. Gold borders have notes to check.{f" Deferred, not included: {html.escape(', '.join(deferred))}." if deferred else ""}</p>
 {"".join(cards)}
 </body></html>'''
