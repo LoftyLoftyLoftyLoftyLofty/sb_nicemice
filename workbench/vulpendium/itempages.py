@@ -79,8 +79,7 @@ def profile(data, variant_ids, item_names):
 # A codex's pages become the entry's text, without colour codes.
 def codex_text(data):
 	pages = data.get("contentPages") or []
-	# Each page's closing ">>" is the game's own page-turn mark, which the pager replaces.
-	return "\n\n---page---\n\n".join(re.sub(r"\s*>>\s*$", "", re.sub(r"\^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+);", "", page)).strip() for page in pages)
+	return "\n\n---page---\n\n".join(re.sub(r"\^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+);", "", page).strip() for page in pages)
 
 
 CRAFTED = {}
