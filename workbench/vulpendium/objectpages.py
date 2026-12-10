@@ -81,10 +81,10 @@ PROFILES = {
 		"PICTURES": {},
 		"ON_ONLY": NEVER,
 		"CRAFTING_GROUPS": {},
-		"SHOPS": {"lofty_irisil_irishop": "Traded for at the [[Irisa Merchant]] in the Outpost.", "lofty_irisil_irishop_special": "Traded for at the [[Irisa Merchant]] in the Outpost."},
+		"SHOPS": {"lofty_irisil_irishop": "Traded for at the [[Irisa Merchant (Object)|Irisa Merchant]] in the Outpost.", "lofty_irisil_irishop_special": "Traded for at the [[Irisa Merchant (Object)|Irisa Merchant]] in the Outpost."},
 		"BIOMES": {r".*corelayer": "planet core layers"},
 		# Page names that would clash with the world's character pages.
-		# A singular monster name links to the page named for its plural.
+		# Drops name the species by its plural, the name of its page.
 		"LINK_AS": {"Irisa": "Irisil"},
 		"RENAMED": {"lofty_irisil_bastetnpc": "Bastet (Object)", "lofty_irisil_irisamerchantv1": "Irisa Merchant (Object)"},
 	},
@@ -686,7 +686,7 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes, sources=None, 
 	if monsters and obj.get("category") == "bug":
 		lines.append(f"Obtained by using a Bug Net on a {joined(monsters)}.")
 	elif monsters:
-		lines.append(f"Can drop from {joined(f'[[{LINK_AS[m]}|{m}]]' if m in LINK_AS else f'[[{m}]]' for m in monsters)}.")
+		lines.append(f"Can drop from {joined(f'[[{LINK_AS.get(m, m)}]]' for m in monsters)}.")
 	containers = list(dict.fromkeys(p for p in (place_name(d, notes) for pool in other for kind, d in sorted(sources.get(pool, ())) if kind == "dungeon") if p))
 	if containers:
 		lines.append(place(f"Can turn up as loot in {joined(containers)}."))
