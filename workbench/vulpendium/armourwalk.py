@@ -122,7 +122,7 @@ def render(path, skin, ears, hair):
 		armour["bsleeve"] = sheet(base, frames_of["backSleeve"])
 	if kind == "legs":
 		armour["legs"] = sheet(base, frames_of)
-	# Recolourable tails take the wearer's fur in place of a colour option.
+	# Recolourable tails take the wearer's fur after their colour option.
 	tail = "nicemice_recolorable_tail" in (data.get("itemTags") or [])
 	if kind == "back":
 		armour["back"] = sheet(base, frames_of)
@@ -136,7 +136,7 @@ def render(path, skin, ears, hair):
 		canvas = Image.new("RGBA", (CELL, CELL + 2))
 		up = lambda layer, dy: canvas.alpha_composite(layer, (0, 1 - dy))
 		if "back" in armour:
-			up(recolor(walk(armour["back"], f), skin if tail else colour), 0)
+			up(recolor(walk(armour["back"], f), colour if kind == "back" else None, skin if tail else None), 0)
 		up(recolor(arm(back_arm, f), skin), 0)
 		if "bsleeve" in armour:
 			up(recolor(arm(armour["bsleeve"], f), colour), 0)
