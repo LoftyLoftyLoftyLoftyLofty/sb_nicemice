@@ -4,8 +4,8 @@
   "rarity" : "Uncommon",
   "description" : "A teleportation platform that summons a player's mech.",
   "shortdescription" : "M.A.U.S. Mech Platform",
-  "race" : "generic",
-  "category" : "decorative",
+  "race" : "nicemice",
+  "category" : "spawner",
   "price" : 110,
 
   "apexDescription" : "This platform will summon a mech.",
