@@ -3,43 +3,101 @@
 import argparse, base64, glob, html, io, json, os, re, sys
 from PIL import Image
 
-MOD = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SPECIES = ["apex", "avian", "floran", "glitch", "human", "hylotl", "novakid", "nicemice"]
+VANILLA_SPECIES = ["apex", "avian", "floran", "glitch", "human", "hylotl", "novakid"]
+NEVER = re.compile(r"(?!)")
+
+# What differs between the mods this documents.
+PROFILES = {
+	"nicemice": {
+		"MOD": os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+		"TITLE": "Nicemice",
+		"SPECIES": VANILLA_SPECIES + ["nicemice"],
+		"TILESET": "nicemice_objects.json",
+		"SHIPS": "ships/nicemice",
+		# Internal plumbing held back until it has been spot checked.
+		"DEFERRED": re.compile(r"^nicemice_(byosdisablespacegen|delayedzerogspawner|shipconfirmupgrade|shipdungeonspawner|shipmetamaterialsremover|shipspaceboundary|shiphull_.*)$"),
+		"DUNGEON_PLACES": [
+			(r"nicemice_cargoship", "[[M.A.U.S. Cargo Ship]] space encounters"),
+			(r"nicemice_T(\d+)ship.*", "the tier {0} Nicemice player ship"),
+			(r"nicemice_byos", "the Nicemice BYOS ship"),
+		],
+		"GUESS_PLACES": False,
+		# Player ship dungeons, which count as the ship tiers they build.
+		"SHIP_DUNGEONS": [(r"nicemice_T(\d+)ship.*", "T{0}"), (r"nicemice_byos", "BYOS")],
+		# Builder and developer objects nobody comes across in play: what their pages say instead of where they're found.
+		"DEVELOPER": {
+			"nicemice_avoidmarker": "Developer item.",
+			"nicemice_avoidmarker_left": "Developer item.",
+			"nicemice_avoidmarker_right": "Developer item.",
+			"nicemice_configdrivenspawner": "Only available through admin commands.",
+		},
+		"CRAFTED": {
+			"nicemice_flag": "Crafted from empty hands and most crafting stations, like any other Starbound flag.",
+		},
+		# Pictures picked by hand.
+		"PICTURES": {"nicemice_redbluelight": "nicemice_redbluelightceiling.png"},
+		"ON_ONLY": re.compile(r"nicemice_targetscreen_.*"),
+		"CRAFTING_GROUPS": {"rail": "the Rail Station"},
+		"SHOPS": {},
+		"BIOMES": {},
+	},
+	"irisil": {
+		"MOD": os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "loftyloftyloftyloftylofty", "sb_irisil")),
+		"TITLE": "Project Irisil",
+		"SPECIES": VANILLA_SPECIES,
+		"TILESET": "irisil.json",
+		"SHIPS": None,
+		"DEFERRED": NEVER,
+		"DUNGEON_PLACES": [
+			(r"lofty_irisil_irisamerchant", "the Outpost"),
+			(r"lidv_shizu_.*", "Shizubelle villages"),
+			(r"lidv_ruins1_.*", "village ruins"),
+			(r"glitchvillage", "Glitch villages"),
+			(r"challengerooms", "challenge rooms"),
+			# Test and template maps nobody visits.
+			(r"lofty_irisil_dynamicvillage_test.*|lidv_mostlyflat_\d+", ""),
+			(r"hylotloceancity", "Hylotl underwater cities"),
+			(r"dungeoncrawler|lofty_irisil_dungeoncrawler", "Glitch dungeon crawler castles"),
+			(r"lofty_irisil_challengerooms_pickmeup", "the Pick Me Up challenge room"),
+			(r"lofty_irisil_challengerooms_threadtheneedle", "the Thread The Needle challenge room"),
+			(r"lofty_irisil_bastetdungeon", "the Bastet lair"),
+			(r"lofty_irisil_alpacairisillair", "the Alpaca irisil lair"),
+			(r"lofty_irisil_fleshlair", "the flesh irisil lair"),
+			(r"lofty_irisil_eyehoard", "irisil eye hoards"),
+			(r"lofty_irisil_techchallenge_irisamorph", "the Irisamorph tech challenge"),
+			(r"lofty_irisil_fisheye", "the Fisheye space encounter"),
+			(r"lofty_irisil_miniknoglab", "the Miniknog lab space encounter"),
+			(r"lofty_irisil_spacestation_exoticanimals", "Exotic Animal Goods space stations"),
+		],
+		"GUESS_PLACES": True,
+		"SHIP_DUNGEONS": [],
+		"DEVELOPER": {},
+		"CRAFTED": {},
+		"PICTURES": {},
+		"ON_ONLY": NEVER,
+		"CRAFTING_GROUPS": {},
+		"SHOPS": {"lofty_irisil_irishop": "Traded for at the [[Irisa Merchant]] in the Outpost.", "lofty_irisil_irishop_special": "Traded for at the [[Irisa Merchant]] in the Outpost."},
+		"BIOMES": {r".*corelayer": "planet core layers"},
+	},
+}
+globals().update(PROFILES["nicemice"])
 CARGO_SHIP = "M.A.U.S. Cargo Ship"
-
-# Internal plumbing held back until it has been spot checked.
-DEFERRED = re.compile(r"^nicemice_(byosdisablespacegen|delayedzerogspawner|shipconfirmupgrade|shipdungeonspawner|shipmetamaterialsremover|shipspaceboundary|shiphull_.*)$")
-
-DUNGEON_PLACES = [
-	(r"nicemice_cargoship", f"[[{CARGO_SHIP}]] space encounters"),
-	(r"nicemice_T(\d+)ship.*", "the tier {0} Nicemice player ship"),
-	(r"nicemice_byos", "the Nicemice BYOS ship"),
-]
-
-# Builder and developer objects nobody comes across in play: what their pages say instead of where they're found.
-DEVELOPER = {
-	"nicemice_avoidmarker": "Developer item.",
-	"nicemice_avoidmarker_left": "Developer item.",
-	"nicemice_avoidmarker_right": "Developer item.",
-	"nicemice_configdrivenspawner": "Only available through admin commands.",
-}
-
-CRAFTED = {
-	"nicemice_flag": "Crafted from empty hands and most crafting stations, like any other Starbound flag.",
-}
-
-# Pictures picked by hand.
-PICTURES = {"nicemice_redbluelight": "nicemice_redbluelightceiling.png"}
-ON_ONLY = re.compile(r"nicemice_targetscreen_.*")
-CRAFTING_GROUPS = {"rail": "the Rail Station"}
 
 # How long an on or off state, or an open or closed container, holds in an animated picture.
 HOLD = 3.0
 TICK = 1 / 60
 
 
+# An empty place means the dungeon isn't mentioned.
 def dungeon_place(name):
 	return next((place.format(*m.groups()) for pattern, place in DUNGEON_PLACES if (m := re.fullmatch(pattern, name))), None)
+
+
+# Dungeons with no name in the table are written as a readable version of their id, and flagged.
+def guessed_place(name):
+	words = re.sub(r"^lofty_irisil_|^lidv_", "", name)
+	words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", words).replace("_", " ")
+	return f"the {words} dungeon"
 
 KINDS = {
 	"decorative": "decorative object",
@@ -54,6 +112,9 @@ KINDS = {
 	"teleportMarker": "teleport marker",
 	"teleporter": "teleporter",
 	"railPoint": "rail stop",
+	"actionFigure": "figurine",
+	"door": "door",
+	"bug": "bug",
 }
 
 NAME_WORDS = {"bg": "Background", "fg": "Foreground", "npc": "NPC", "noanchor": "No Anchor"}
@@ -89,7 +150,7 @@ def strip_comments(text):
 
 def load(path):
 	with open(path, encoding="utf-8-sig") as f:
-		return json.loads(strip_comments(f.read()))
+		return json.loads(strip_comments(f.read()), strict=False)
 
 
 def rel(path):
@@ -104,23 +165,50 @@ def objects():
 
 
 # Which dungeons place each object, through the mod's own object tileset.
+MAPS = {}
+
+
+def part_file(dungeon, file):
+	return os.path.normpath(os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(os.path.dirname(dungeon), file))
+
+
+def patch_ops(patch):
+	for op in patch:
+		yield from patch_ops(op) if isinstance(op, list) else [op]
+
+
+def tileset_props():
+	path = os.path.join(MOD, "tilesets", TILESET)
+	tileset = load(path) if os.path.exists(path) else {}
+	return tileset.get("tileproperties", {}) if isinstance(tileset.get("tileproperties"), dict) else {}, tileset.get("tiles") if isinstance(tileset.get("tiles"), dict) else {}
+
+
 def placements():
-	tileset = load(os.path.join(MOD, "tilesets", "nicemice_objects.json"))
-	by_tile = {int(k): v.get("object") for k, v in tileset.get("tileproperties", {}).items() if v.get("object")}
+	props_by_tile, _ = tileset_props()
+	by_tile = {int(k): v.get("object") for k, v in props_by_tile.items() if v.get("object")}
 	parts = {}
 	for dungeon in glob.glob(os.path.join(MOD, "dungeons", "**", "*.dungeon"), recursive=True):
 		meta = load(dungeon)
 		name = meta["metadata"]["name"]
 		for part in meta.get("parts", []):
 			kind, file = part["def"]
-			if kind == "tmx" and not file.startswith("/"):
-				parts[os.path.normpath(os.path.join(os.path.dirname(dungeon), file))] = name
+			if kind == "tmx":
+				for f in [file] if isinstance(file, str) else file:
+					parts[part_file(dungeon, f)] = name
+	for patch in glob.glob(os.path.join(MOD, "dungeons", "**", "*.dungeon.patch"), recursive=True):
+		name = os.path.basename(patch)[:-len(".dungeon.patch")]
+		for op in patch_ops(load(patch)):
+			value = op.get("value")
+			if isinstance(value, dict) and isinstance(value.get("def"), list) and value["def"][0] == "tmx":
+				for f in [value["def"][1]] if isinstance(value["def"][1], str) else value["def"][1]:
+					parts[part_file(patch, f)] = name
+	MAPS.update(parts)
 	placed = {}
 	for path, dungeon in parts.items():
 		if not os.path.exists(path):
 			continue
 		tmx = load(path)
-		first = next((t["firstgid"] for t in tmx.get("tilesets", []) if t.get("source", "").endswith("tilesets/nicemice_objects.json")), None)
+		first = next((t["firstgid"] for t in tmx.get("tilesets", []) if t.get("source", "").replace("\\/", "/").endswith("tilesets/" + TILESET)), None)
 		for layer in tmx.get("layers", []):
 			for obj in layer.get("objects", []) or []:
 				props = obj.get("properties") or {}
@@ -134,8 +222,10 @@ def placements():
 
 # Which player ship tiers build each object in, from the block key colours in each tier's blocks image.
 def ship_tiers():
-	ships = os.path.join(MOD, "ships", "nicemice")
 	tiers = {}
+	if not SHIPS:
+		return tiers
+	ships = os.path.join(MOD, SHIPS)
 	for structure in glob.glob(os.path.join(ships, "*.structure")):
 		config = load(structure)
 		key_file, _, key_path = config["blockKey"].partition(":")
@@ -154,10 +244,10 @@ def ship_tiers():
 
 # The picture each object shows in the Tiled editor, where it has one made for that.
 def previews():
-	tileset = load(os.path.join(MOD, "tilesets", "nicemice_objects.json"))
+	props_by_tile, tiles = tileset_props()
 	shown = {}
-	for tile, props in sorted(tileset.get("tileproperties", {}).items(), key=lambda t: int(t[0])):
-		image = (tileset.get("tiles", {}).get(tile) or {}).get("image")
+	for tile, props in sorted(props_by_tile.items(), key=lambda t: int(t[0])):
+		image = (tiles.get(tile) or {}).get("image")
 		if props.get("object") and image and os.path.basename(image).startswith("tiled"):
 			file = os.path.normpath(os.path.join(MOD, "tilesets", image))
 			if not red_outlined(file):
@@ -176,11 +266,14 @@ def red_outlined(file):
 
 def merchants():
 	sold = {}
-	for op in load(os.path.join(MOD, "npcs", "merchantpools.config.patch")):
-		pool = op["path"].strip("/")
-		for _, entries in op["value"]:
-			for entry in entries:
-				sold.setdefault(entry["item"]["name"], set()).add(pool)
+	for path in glob.glob(os.path.join(MOD, "npcs", "*merchantpools.config.patch")):
+		for op in patch_ops(load(path)):
+			if op.get("op") != "add" or not isinstance(op.get("value"), list):
+				continue
+			pool = op["path"].strip("/")
+			for _, entries in op["value"]:
+				for entry in entries:
+					sold.setdefault(entry["item"]["name"], set()).add(pool)
 	return sold
 
 
@@ -190,6 +283,16 @@ def treasure():
 	for path in glob.glob(os.path.join(MOD, "treasure", "*.treasurepools")):
 		pools.update(load(path))
 	contains = {}
+	# Patches that add items or whole pools to the base game's pools.
+	for path in glob.glob(os.path.join(MOD, "treasure", "*.treasurepools.patch")):
+		for op in patch_ops(load(path)):
+			if op.get("op") != "add":
+				continue
+			pool = op["path"].strip("/").split("/")[0]
+			for entry in re.findall(r"""\{'item': (?:'([^']+)'|\['([^']+)'|\{'name': '([^']+)')""", repr(op.get("value"))):
+				contains.setdefault(next(filter(None, entry)), set()).add(pool)
+			for inner in re.findall(r"\{'pool': '([^']+)'", repr(op.get("value"))):
+				contains.setdefault("pool:" + inner, set()).add(pool)
 	for pool, levels in pools.items():
 		for _, level in levels:
 			for section in ("fill", "pool"):
@@ -213,7 +316,58 @@ def recipes():
 	for path in glob.glob(os.path.join(MOD, "recipes", "**", "*.recipe"), recursive=True):
 		recipe = load(path)
 		made.setdefault(recipe["output"]["item"], set()).update(g for g in recipe.get("groups", []) if g not in ("all", "plain"))
+		COSTS.setdefault(recipe["output"]["item"], recipe.get("input", []))
 	return made
+
+
+COSTS = {}
+
+
+# In-game names of the mod's own items; base game ones stay as their ids.
+def item_names():
+	names = {}
+	for path in glob.glob(os.path.join(MOD, "**", "*.*"), recursive=True):
+		if path.endswith((".object", ".item", ".activeitem", ".consumable", ".augment", ".thrownitem", ".currency", ".instrument", ".back", ".chest", ".legs", ".head", ".liqitem", ".matitem", ".beamaxe", ".flashlight", ".harvestingtool", ".miningtool", ".painttool", ".wiretool", ".inspectiontool", ".tillingtool", ".codex", ".monstertype")):
+			try:
+				data = load(path)
+			except (ValueError, UnicodeDecodeError):
+				continue
+			key = data.get("itemName") or data.get("objectName") or data.get("type") or (data.get("id") and data["id"] + "-codex")
+			if key and data.get("shortdescription") or (key and data.get("title")):
+				names[key] = data.get("shortdescription") or data.get("title")
+	return names
+
+
+# Which monsters drop each treasure pool, and which dungeons hold containers filled from it.
+def loot_sources(place_of_map, items):
+	sources = {}
+	for path in glob.glob(os.path.join(MOD, "monsters", "**", "*.monstertype"), recursive=True):
+		monster = load(path)
+		pools = set()
+		for entry in monster.get("dropPools") or []:
+			pools.update([entry] if isinstance(entry, str) else entry.values() if isinstance(entry, dict) else [])
+		for pool in pools:
+			sources.setdefault(pool, set()).add(("monster", monster.get("shortdescription") or items.get(monster["type"], monster["type"])))
+	for path, dungeon in place_of_map.items():
+		if os.path.exists(path):
+			with open(path, encoding="utf-8-sig") as f:
+				text = f.read().replace('\\"', '"')
+			for listed in re.findall(r'treasurePools"\s*:\s*\[([^\]]*)\]', text):
+				for pool in re.findall(r'"([^"]+)"', listed):
+					sources.setdefault(pool, set()).add(("dungeon", dungeon))
+	return sources
+
+
+# Objects that biomes scatter about, by biome file.
+def biome_objects():
+	placed = {}
+	for path in glob.glob(os.path.join(MOD, "biomes", "**", "*.biome*"), recursive=True):
+		biome = re.sub(r"\.biome(\.patch)?$", "", os.path.basename(path))
+		with open(path, encoding="utf-8-sig") as f:
+			text = f.read()
+		for name in re.findall(r'\[\s*[\d.]+\s*,\s*"([^"]+)"\s*\]', text):
+			placed.setdefault(name, set()).add(biome)
+	return placed
 
 
 _sheets = {}
@@ -246,6 +400,8 @@ def sheet(path):
 
 def frame(path, name, notes):
 	image, boxes, aliases = sheet(path)
+	if not boxes and name:
+		notes.append(f"{rel(path)} has no .frames file in the repo (the base game's applies), so the picture shows the whole sheet")
 	if not boxes or not name:
 		return image
 	for candidate in (name, aliases.get(name), re.sub(r"\.0$", ".1", name), aliases.get(re.sub(r"\.0$", ".1", name)), aliases.get(name.rsplit(".", 1)[0] + ".default")):
@@ -259,8 +415,7 @@ def sprite_ref(base, ref, index=0):
 	ref = ref.split("?")[0].replace("<color>", "default").replace("<frame>", str(index))
 	ref = re.sub(r"<[^>]+>", "default", ref)
 	file, _, name = ref.partition(":")
-	path = os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file)
-	return path, name
+	return resolve(base, file), name
 
 
 # Layers drawn at the same spot, lined up at their bottom-left corners.
@@ -273,7 +428,22 @@ def stack(layers):
 
 
 def resolve(base, file):
-	return os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file)
+	return on_disk(os.path.join(MOD, file.lstrip("/")) if file.startswith("/") else os.path.join(base, file))
+
+
+CASE_FIXES = []
+
+
+# Windows finds a file whatever the case of its name, so a reference can differ in case from the file and still work there.
+def on_disk(path):
+	if os.path.exists(path) or not os.path.isdir(os.path.dirname(path)):
+		return path
+	match = next((f for f in os.listdir(os.path.dirname(path)) if f.lower() == os.path.basename(path).lower()), None)
+	if not match:
+		return path
+	fixed = os.path.join(os.path.dirname(path), match)
+	CASE_FIXES.append(f"{os.path.basename(path)} is {match} on disk, which only Windows finds")
+	return fixed
 
 
 # A sprite from the base game isn't in the repo, so the sheet named after the object's folder stands in for it.
@@ -451,7 +621,24 @@ def tier_list(tiers):
 	return text
 
 
-def where(name, obj, placed, sold, looted, crafted, tiers, notes):
+def place_name(dungeon, notes):
+	found = dungeon_place(dungeon)
+	if found is not None:
+		return found
+	if GUESS_PLACES:
+		guess = guessed_place(dungeon)
+		notes.append(f"Place name guessed from dungeon {dungeon!r}: {guess}")
+		return guess
+	return None
+
+
+def joined(items):
+	items = list(items)
+	return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def where(name, obj, placed, sold, looted, crafted, tiers, notes, sources=None, biomes=None, names=None):
+	sources, biomes, names = sources or {}, biomes or {}, names or {}
 	if name in DEVELOPER:
 		return DEVELOPER[name]
 	lines, linked = [], False
@@ -464,11 +651,20 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 		return text
 	what = KINDS.get(obj.get('category', ''), 'object')
 	dungeons = sorted(placed.get(name, ()))
-	known = list(dict.fromkeys(p for p in map(dungeon_place, dungeons) if p))
-	if unknown := [d for d in dungeons if not dungeon_place(d)]:
+	ships = {tier.format(*m.groups()) for d in dungeons for pattern, tier in SHIP_DUNGEONS if (m := re.fullmatch(pattern, d))}
+	dungeons = [d for d in dungeons if not any(re.fullmatch(pattern, d) for pattern, _ in SHIP_DUNGEONS)]
+	tiers = {**tiers, name: set(tiers.get(name, ())) | ships} if ships else tiers
+	known = list(dict.fromkeys(p for p in (place_name(d, notes) for d in dungeons) if p))
+	if unknown := [d for d in dungeons if dungeon_place(d) is None and not GUESS_PLACES]:
 		notes.append("Also placed in: " + ", ".join(unknown))
 	if known:
-		lines.append(place(f"This {what} can be found in {' and '.join(known)}."))
+		lines.append(place(f"This {what} can be found in {joined(known)}."))
+	for biome in sorted(biomes.get(name, ())):
+		found = next((text for pattern, text in BIOMES.items() if re.fullmatch(pattern, biome)), None)
+		if found and f"Can appear in {found}." not in lines:
+			lines.append(f"Can appear in {found}.")
+		elif not found:
+			notes.append(f"Placed by biome {biome!r}")
 	if name in tiers:
 		lines.append("Built into Nicemice BYOS ships." if tiers[name] == {"BYOS"} else f"Built into Nicemice player ships at {tier_list(tiers[name])}.")
 	pools = looted.get(name, set())
@@ -476,14 +672,25 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 		lines.append(place(f"Can turn up as loot in the [[{CARGO_SHIP}]]."))
 	if "nicemiceStarterShipLockerTreasure" in pools:
 		lines.append("Found in the ship locker of new Nicemice characters.")
-	if other := sorted(p for p in pools if "cargoship" not in p and p != "nicemiceStarterShipLockerTreasure"):
-		notes.append("Also in treasure pools: " + ", ".join(other))
+	other = sorted(p for p in pools if "cargoship" not in p and p != "nicemiceStarterShipLockerTreasure")
+	monsters = sorted({who for p in other for kind, who in sources.get(p, ()) if kind == "monster"})
+	if monsters:
+		lines.append(f"Can drop from {joined(f'[[{m}]]' for m in monsters)}.")
+	containers = list(dict.fromkeys(p for p in (place_name(d, notes) for pool in other for kind, d in sorted(sources.get(pool, ())) if kind == "dungeon") if p))
+	if containers:
+		lines.append(place(f"Can turn up as loot in {joined(containers)}."))
+	if unsourced := [p for p in other if not sources.get(p)]:
+		notes.append("Also in treasure pools: " + ", ".join(unsourced))
 	if "nicemice_maus_quartermaster" in sold.get(name, ()):
 		lines.append(place(f"Sold by M.A.U.S. Quartermasters on the [[{CARGO_SHIP}]]."))
 	if other := sorted(p for p in sold.get(name, ()) if p != "nicemice_maus_quartermaster"):
 		notes.append("Also sold by: " + ", ".join(other))
+	shops = list(dict.fromkeys(SHOPS[g] for g in sorted(crafted.get(name, ())) if g in SHOPS))
+	lines += shops
 	if name in CRAFTED:
 		lines.append(CRAFTED[name])
+	elif shops:
+		pass
 	elif name in crafted:
 		stations = [CRAFTING_GROUPS[g] for g in sorted(crafted[name]) if g in CRAFTING_GROUPS]
 		lines.append(f"Crafted at {' or '.join(stations)}." if stations else "Can be crafted.")
@@ -496,12 +703,17 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes):
 	return "\n".join(lines)
 
 
-def profile(obj):
+def profile(obj, items=None):
 	rows = [
 		{"kind": "heading", "label": "Object Properties"},
 		{"kind": "field", "label": "Spawn ID", "value": obj["objectName"]},
 		{"kind": "field", "label": "Rarity", "value": str(obj.get("rarity", "Common"))},
 		{"kind": "field", "label": "Price", "value": str(obj.get("price", 0))},
+	]
+	# What a shop that trades through a crafting window asks for it.
+	if items is not None and COSTS.get(obj["objectName"]):
+		rows.append({"kind": "field", "label": "Trade Cost", "value": ", ".join(f"{i.get('count', 1)} {items.get(i['item'], i['item'])}" for i in COSTS[obj["objectName"]])})
+	rows += [
 		{"kind": "heading", "label": "Descriptions"},
 	]
 	extra = sorted(k[:-len("Description")] for k in obj if k.endswith("Description") and k[:-len("Description")] not in SPECIES and k != "description")
@@ -528,6 +740,9 @@ def page_names(found):
 			names[ids[0]] = (title, False)
 			continue
 		prefix = os.path.commonprefix(ids)
+		# A shared prefix ending mid-word, like secretdoor_1x for 1x1 and 1x5, backs up to the last separator.
+		if any(i != prefix and not (i[len(prefix)] in "_-" or i[len(prefix)].isupper()) for i in ids) and prefix[-1:] not in ("_", "-"):
+			prefix = prefix[:max(prefix.rfind("_"), prefix.rfind("-")) + 1]
 		for i in ids:
 			rest = i[len(prefix):]
 			words = [NAME_WORDS.get(w.lower(), re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[a-z]{2})(?=\d)", " ", w[0].upper() + w[1:])) for w in re.split(r"[_\-]+", rest) if w]
@@ -538,17 +753,27 @@ def page_names(found):
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("out", help="Folder for pages.json, the pictures and review.html")
+	parser.add_argument("--mod", choices=PROFILES, default="nicemice")
+	parser.add_argument("--root", help="The mod's folder, if not where the profile expects it")
+	parser.add_argument("--deferred", action="store_true", help="Build only the objects held back for spot checks")
 	args = parser.parse_args()
+	globals().update(PROFILES[args.mod])
+	if args.root:
+		globals()["MOD"] = os.path.abspath(args.root)
 	os.makedirs(os.path.join(args.out, "pictures"), exist_ok=True)
 
-	found = [(p, o) for p, o in objects() if not DEFERRED.match(o["objectName"])]
-	deferred = sorted(o["objectName"] for _, o in objects() if DEFERRED.match(o["objectName"]))
+	held = lambda o: bool(DEFERRED.match(o["objectName"]))
+	found = [(p, o) for p, o in objects() if held(o) == args.deferred]
+	deferred = [] if args.deferred else sorted(o["objectName"] for _, o in objects() if held(o))
 	placed, sold, looted, crafted, tiers, shown = placements(), merchants(), treasure(), recipes(), ship_tiers(), previews()
+	items = item_names()
+	sources, biomes = loot_sources(MAPS, items), biome_objects()
 	names = page_names(found)
 	pages = []
 	for path, obj in found:
 		name = obj["objectName"]
 		notes = []
+		CASE_FIXES.clear()
 		title, renamed = names[name]
 		if renamed:
 			game_name = obj.get("shortdescription", name)
@@ -562,6 +787,7 @@ def main():
 		image_file = os.path.relpath(save_pictures(frames, durations, os.path.join(args.out, "pictures", name), notes), args.out) if frames else None
 		icon = list_icon(path, obj, os.path.join(args.out, "pictures", name), notes)
 		icon_file = os.path.relpath(icon, args.out) if icon else None
+		notes += list(dict.fromkeys(CASE_FIXES))
 		pages.append({
 			"object": name,
 			"source": rel(path),
@@ -572,8 +798,8 @@ def main():
 				"type": "item",
 				"name": title,
 				"summary": obj.get("description", ""),
-				"body": where(name, obj, placed, sold, looted, crafted, tiers, notes),
-				"profile": profile(obj),
+				"body": where(name, obj, placed, sold, looted, crafted, tiers, notes, sources, biomes, items),
+				"profile": profile(obj, items if any(g in SHOPS for g in crafted.get(name, ())) else None),
 				"rating": "adult" if "nsfw" in (obj.get("colonyTags") or []) else "general",
 			},
 		})
@@ -639,7 +865,7 @@ def write_review(out, pages, deferred):
 	</div>
 </article>''')
 	doc = f'''<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Nicemice object pages: dry run</title>
+<html lang="en"><head><meta charset="utf-8"><title>{html.escape(TITLE)} object pages: dry run</title>
 <style>
 body {{ font: 15px/1.45 system-ui, sans-serif; background: #1d1316; color: #eadfd6; margin: 0; padding: 24px; }}
 h1 {{ margin: 0 0 4px; }}
@@ -665,8 +891,8 @@ td {{ padding: 1px 12px 1px 0; vertical-align: top; }}
 td.k {{ color: #9c8b80; white-space: nowrap; }}
 .tag {{ display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border: 1px solid #5a4630; border-radius: 99px; color: #8fb8ff; }}
 </style></head><body>
-<h1>Nicemice object pages: dry run</h1>
-<p class="lede">{len(pages)} pages. Gold borders have notes to check. Deferred, not included: {html.escape(", ".join(deferred))}.</p>
+<h1>{html.escape(TITLE)} object pages: dry run</h1>
+<p class="lede">{len(pages)} pages. Gold borders have notes to check.{f" Deferred, not included: {html.escape(', '.join(deferred))}." if deferred else ""}</p>
 {"".join(cards)}
 </body></html>'''
 	with open(os.path.join(out, "review.html"), "w") as f:
