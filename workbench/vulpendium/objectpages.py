@@ -591,11 +591,19 @@ def list_icon(path, obj, out_stem, notes):
 	return out_stem + ".icon.png"
 
 
+def pad(image):
+	padded = Image.new("RGBA", (image.width + 2, image.height + 2))
+	padded.paste(image, (1, 1))
+	return padded
+
+
 def save_pictures(frames, durations, out_stem, notes):
 	boxes = [f.getbbox() for f in frames if f.getbbox()]
 	if boxes:
 		box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
 		frames = [f.crop(box) for f in frames]
+	# Browsers can draw a scaled picture's outermost pixels half see-through, so nothing touches the edge.
+	frames = [pad(f) for f in frames]
 	if len(frames) == 1:
 		frames[0].save(out_stem + ".png")
 		return out_stem + ".png"
