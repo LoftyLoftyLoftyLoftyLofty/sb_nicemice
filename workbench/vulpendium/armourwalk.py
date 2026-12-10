@@ -126,6 +126,10 @@ def render(path, skin, ears, hair):
 	tail = "nicemice_recolorable_tail" in (data.get("itemTags") or [])
 	if kind == "back":
 		armour["back"] = sheet(base, frames_of)
+	else:
+		# Every Nicemice wears the mouse tail in the back slot unless the piece takes that slot.
+		armour["back"] = Image.open(os.path.join(MOD, "items", "armors", "nicemice", "tails", "mouse", "back.png")).convert("RGBA")
+		tail = True
 	frames = []
 	for f in range(8):
 		bob = WALK_BOB[f]
