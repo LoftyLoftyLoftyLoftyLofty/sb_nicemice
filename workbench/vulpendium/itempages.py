@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Builds Vulpendium lore entry payloads for the mod's items, for review before anything is posted.
-import argparse, glob, json, os, re
+import argparse, base64, glob, json, os, re, struct, zlib
 from PIL import Image
 import objectpages as op
 
@@ -36,6 +36,12 @@ LINES = {
 
 # Treasure pools that no dungeon file names, and where they're found.
 POOLS = {pool: "Can turn up as loot from a breakable capsule in the [[Irisa Morph Tech Challenge Mission]]." for pool in ("lofty_irisil_irisamorphfieldguide", "lofty_irisil_irisamorphnet", "lofty_irisil_irisamorphclingy")}
+
+# Starbound has a small range of material and liquid IDs shared by every mod, so each one the mod takes gets documented.
+TILE_KINDS = {".material": ("materialId", "materialName", "Material", "tile"), ".liquid": ("liquidId", "name", "Liquid", "liquid")}
+
+# Where the plain, unpainted block sits in each render template's texture.
+TEMPLATE_PIECES = {"classicmaterialtemplate": (0, 12, 16, 24), "slopedmaterialtemplate": (32, 0, 48, 16)}
 
 GOODS_TRADERS = {"foodgoods": "Food Goods Traders", "medicalgoods": "Medical Goods Traders", "militarygoods": "Military Goods Traders", "electronicgoods": "Electronic Goods Traders"}
 
@@ -189,6 +195,150 @@ def items():
 	return found
 
 
+def tiles():
+	found = []
+	for path in sorted(glob.glob(os.path.join(op.MOD, "**", "*"), recursive=True)):
+		if path.endswith(tuple(TILE_KINDS)) and "/.git/" not in path:
+			found.append((path, TILE_KINDS[os.path.splitext(path)[1]], op.load(path)))
+	return found
+
+
+def properties(props):
+	return {p["name"]: p.get("value") for p in props} if isinstance(props, list) else props or {}
+
+
+# The mod's Tiled tilesets, by the material or liquid each tile paints, with gid offsets for the maps that use them.
+def tileset_tiles():
+	found = {}
+	for path in glob.glob(os.path.join(op.MOD, "tilesets", "**", "*.json"), recursive=True):
+		tileset = op.load(path)
+		entries = tileset.get("tileproperties") if isinstance(tileset.get("tileproperties"), dict) else {}
+		listed = tileset.get("tiles") or []
+		entries = {**{int(k): properties(v) for k, v in entries.items()}, **{int(t.get("id", i)): properties(t.get("properties")) for i, t in (listed.items() if isinstance(listed, dict) else enumerate(listed))}}
+		found[os.path.basename(path)] = {i: p for i, p in entries.items() if p.get("material") or p.get("liquid")}
+	return found
+
+
+def layer_gids(layer):
+	data = layer.get("data")
+	if isinstance(data, list):
+		return data
+	if not isinstance(data, str) or layer.get("encoding") != "base64":
+		return []
+	raw = base64.b64decode(data)
+	if layer.get("compression") in ("zlib", "gzip"):
+		raw = zlib.decompress(raw, 47)
+	return struct.unpack(f"<{len(raw) // 4}I", raw)
+
+
+# Dungeon maps paint materials and liquids as rectangles that carry their names, or as tiles from the mod's tilesets.
+def tile_placements(tilesets):
+	placed = {}
+	for path, dungeon in op.MAPS.items():
+		if not os.path.exists(path):
+			continue
+		tmx = op.load(path)
+		painted = {}
+		for ref in tmx.get("tilesets", []):
+			own = tilesets.get(os.path.basename(ref.get("source", "").replace("\\/", "/")))
+			for i, props in (own or {}).items():
+				painted[ref["firstgid"] + i] = props
+		for layer in tmx.get("layers", []):
+			for obj in layer.get("objects") or []:
+				props = {**painted.get((obj.get("gid") or 0) & 0x1FFFFFFF, {}), **properties(obj.get("properties"))}
+				for key in ("material", "back", "liquid"):
+					if props.get(key):
+						placed.setdefault(props[key], set()).add(dungeon)
+			if painted:
+				for gid in set(layer_gids(layer)):
+					props = painted.get(gid & 0x1FFFFFFF)
+					for key in ("material", "liquid"):
+						if props and props.get(key):
+							placed.setdefault(props[key], set()).add(dungeon)
+	return placed
+
+
+def tile_title(data, kind, note):
+	short = note.get("//shortdescription") or data.get("shortdescription") or data[kind[1]]
+	if short.lower().startswith("reserved"):
+		return f"Reserved {kind[2]} ID {data[kind[0]]}", True
+	if " : " in short:
+		head, rest = short.split(" : ", 1)
+		short = f"{head} ({', '.join(w.strip() for w in rest.split('/'))})"
+	return short, False
+
+
+def tile_picture(path, data, out_stem, notes):
+	render = data.get("renderParameters") or {}
+	template = os.path.splitext(os.path.basename(data.get("renderTemplate") or ""))[0]
+	file = op.resolve(os.path.dirname(path), render["texture"]) if render.get("texture") else None
+	if not file or not os.path.exists(file):
+		notes.append(f"Texture {render.get('texture')!r} isn't in the mod, so no picture")
+		return None
+	if template not in TEMPLATE_PIECES:
+		notes.append(f"No picture: unknown render template {template!r}")
+		return None
+	piece = Image.open(file).convert("RGBA").crop(TEMPLATE_PIECES[template])
+	box = piece.getbbox()
+	piece = piece.crop(box) if box else piece
+	side = max(piece.size)
+	square = Image.new("RGBA", (side, side))
+	square.paste(piece, ((side - piece.width) // 2, (side - piece.height) // 2))
+	square.save(out_stem + ".icon.png")
+	return out_stem + ".icon.png"
+
+
+def tile_page(path, kind, data, note, title, reserved, placed, names, item_names, out):
+	id_field, name_field, label, what = kind
+	name, drop = data[name_field], data.get("itemDrop")
+	notes = []
+	icon = tile_picture(path, data, os.path.join(out, "pictures", name), notes)
+	picture = op.save_pictures([Image.open(icon).convert("RGBA")], [0], os.path.join(out, "pictures", name), notes) if icon else None
+	lines = []
+	if reserved:
+		lines.append(f"This {label.lower()} ID is held in reserve by {op.TITLE}, and nothing places its {what}.")
+	else:
+		known = list(dict.fromkeys(p for p in (op.place_name(d, notes) for d in sorted(placed.get(name, ()))) if p))
+		if known:
+			lines.append(f"This {what} can be found in {op.joined(known)}.")
+		else:
+			lines.append(f"None of the mod's dungeons place this {what}.")
+			notes.append("Not placed anywhere")
+		if drop in names:
+			lines.append(f"No item places this {what}; mining it gives [[{names[drop][0]}]] instead.")
+		elif drop:
+			lines.append(f"No item places this {what}; mining it gives the base game's {drop} instead.")
+		else:
+			lines.append(f"No item places this {what}, and mining it gives nothing.")
+	rows = [
+		{"kind": "heading", "label": f"{label} Properties"},
+		{"kind": "field", "label": f"{label} ID", "value": str(data[id_field])},
+		{"kind": "field", "label": f"{label} Name", "value": name},
+		{"kind": "field", "label": "Category", "value": f"{what.capitalize()} (no item)"},
+	]
+	if drop:
+		rows.append({"kind": "field", "label": "Item Drop", "value": f"{item_names[drop]} ({drop})" if drop in item_names else drop})
+	species = [{"kind": "field", "label": f"{s[0].upper()}{s[1:]} Description", "value": data[s + "Description"]} for s in op.SPECIES if data.get(s + "Description")]
+	if species or data.get("description"):
+		rows.append({"kind": "heading", "label": "Descriptions"})
+		rows += species + [{"kind": "field", "label": "Default Description", "value": data.get("description", "")}]
+	return {
+		"object": name,
+		"source": op.rel(path),
+		"picture": os.path.relpath(picture, out) if picture else None,
+		"icon": os.path.relpath(icon, out) if icon else None,
+		"notes": notes,
+		"payload": {
+			"type": "item",
+			"name": title,
+			"summary": f"{label} ID {data[id_field]}, held in reserve by {op.TITLE}." if reserved else data.get("description") or note.get("//description", ""),
+			"body": "\n".join(lines),
+			"profile": rows,
+			"rating": "general",
+		},
+	}
+
+
 # Hairstyle and ear variants share their base item's page, listed by Spawn ID.
 def variants(found):
 	bases = {d["itemName"]: [] for p, d in found if "/variants/" not in p}
@@ -205,11 +355,17 @@ def rarity(value):
 	return str(value or "Common")[:1].upper() + str(value or "Common")[1:]
 
 
-def profile(data, variant_ids, item_names):
+def profile(data, variant_ids, item_names, liquid_ids):
 	rows = [
 		{"kind": "heading", "label": "Item Properties"},
 		{"kind": "field", "label": "Spawn ID", "value": data["itemName"]},
 		{"kind": "field", "label": "Category", "value": CATEGORIES.get(data.get("category"), str(data.get("category") or "Item"))},
+	]
+	if data.get("materialId"):
+		rows.append({"kind": "field", "label": "Material ID", "value": str(data["materialId"])})
+	if data.get("liquid") in liquid_ids:
+		rows.append({"kind": "field", "label": "Liquid ID", "value": str(liquid_ids[data["liquid"]])})
+	rows += [
 		{"kind": "field", "label": "Rarity", "value": rarity(data.get("rarity"))},
 		{"kind": "field", "label": "Price", "value": str(data.get("price", 0))},
 	]
@@ -265,6 +421,8 @@ def main():
 	all_stations = stations()
 	converted = conversions()
 	sells, buys = goods_traders()
+	all_tiles = tiles()
+	liquid_ids = {d["name"]: d["liquidId"] for p, k, d in all_tiles if k[2] == "Liquid"}
 	pages = []
 	for path, data in pages_of:
 		name = data["itemName"]
@@ -321,10 +479,26 @@ def main():
 				"name": title,
 				"summary": data.get("description", ""),
 				"body": body,
-				"profile": profile(data, bases.get(name, []), item_names),
+				"profile": profile(data, bases.get(name, []), item_names, liquid_ids),
 				"rating": "adult" if "nsfw" in tags else "general",
 			},
 		})
+	# Tiles and liquids no item places get pages of their own, so every ID the mod takes shows up somewhere.
+	by_item = {d.get("materialId") for p, d in pages_of} | {d.get("liquid") for p, d in pages_of}
+	placed, notes_by_tile = tile_placements(tileset_tiles()), {}
+	for props in tileset_tiles().values():
+		for p in props.values():
+			notes_by_tile[p.get("material") or p.get("liquid")] = p
+	titles = {p["payload"]["name"] for p in pages}
+	for path, kind, data in all_tiles:
+		if data[kind[0]] in by_item or data[kind[1]] in by_item:
+			continue
+		note = notes_by_tile.get(data[kind[1]], {})
+		title, reserved = tile_title(data, kind, note)
+		if title in titles:
+			title = f"{title} ({kind[3].capitalize()})"
+		titles.add(title)
+		pages.append(tile_page(path, kind, data, note, title, reserved, placed, names, item_names, args.out))
 	with open(os.path.join(args.out, "pages.json"), "w") as f:
 		json.dump({"deferred": [], "orphan_variants": orphans, "pages": pages}, f, indent="\t", ensure_ascii=False)
 	op.write_review(args.out, pages, [], kind="item")
