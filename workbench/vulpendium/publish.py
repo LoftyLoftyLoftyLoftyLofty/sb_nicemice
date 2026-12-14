@@ -64,7 +64,10 @@ def main():
 		if old:
 			call("PATCH", f"/lore/{old['id']}", payload)
 		else:
-			call("POST", f"/worlds/{WORLD}/lore", {**payload, **({"section_id": SECTION} if SECTION else {})})
+			entry = call("POST", f"/worlds/{WORLD}/lore", {**payload, **({"section_id": SECTION} if SECTION else {})})
+			for tag in ["franchise:Starbound"] + (["content:pixel art"] if payload.get("images") else []):
+				time.sleep(PACE)
+				call("POST", f"/content-tags/lore/{entry['id']}", {"tag": tag})
 		time.sleep(PACE)
 
 
