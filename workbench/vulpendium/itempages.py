@@ -464,8 +464,11 @@ def main():
 			notes.append("Converted from: " + ", ".join(src for _, src in converted[name]))
 		body = "\n".join(filter(None, [body] + extra))
 		notes[:] = [n for n in notes if not n.startswith("Nowhere found")] + (["Nowhere found: no merchant, loot, drop or recipe"] if not body else [])
+		# A codex's command stays above the divider, which keeps it on every page of the codex.
 		if data.get("category") == "codex":
-			body = (body + "\n\n---\n\n" if body else "") + codex_text(data)
+			body = "\n\n".join(filter(None, [body, op.spawn_section(name)])) + "\n\n---\n\n" + codex_text(data)
+		else:
+			body = op.with_spawn(body, name, bool(bases.get(name)))
 		notes += list(dict.fromkeys(op.CASE_FIXES))
 		tags = (data.get("itemTags") or []) + (data.get("colonyTags") or [])
 		pages.append({

@@ -745,6 +745,16 @@ def where(name, obj, placed, sold, looted, crafted, tiers, notes, sources=None, 
 	return "\n".join(lines)
 
 
+# The command that gives a player this item in game, for readers to copy.
+def spawn_section(name, variants=False):
+	text = f"**Spawn Command:**\n```\n/spawnitem {name}\n```"
+	return text + ("\n\nEach variant spawns the same way, using its own Spawn ID from the Variants list." if variants else "")
+
+
+def with_spawn(body, name, variants=False):
+	return "\n\n---\n\n".join(filter(None, [body, spawn_section(name, variants)]))
+
+
 def profile(obj, items=None):
 	rows = [
 		{"kind": "heading", "label": "Object Properties"},
@@ -845,7 +855,7 @@ def main():
 				"type": "item",
 				"name": title,
 				"summary": obj.get("description", ""),
-				"body": where(name, obj, placed, sold, looted, crafted, tiers, notes, sources, biomes, items),
+				"body": with_spawn(where(name, obj, placed, sold, looted, crafted, tiers, notes, sources, biomes, items), name),
 				"profile": profile(obj, items if any(g in SHOPS for g in crafted.get(name, ())) else None),
 				"rating": "adult" if "nsfw" in (obj.get("colonyTags") or []) else "general",
 			},
