@@ -86,7 +86,7 @@ PROFILES = {
 		# Page names that would clash with the world's character pages.
 		# Drops name the species by its plural, the name of its page.
 		"LINK_AS": {"Irisa": "Irisil"},
-		"RENAMED": {"lofty_irisil_bastetnpc": "Bastet (Object)", "lofty_irisil_irisamerchantv1": "Irisa Merchant (Object)"},
+		"RENAMED": {"lofty_irisil_bastetnpc": "Bastet (Object)", "lofty_irisil_irisamerchantv1": "Irisa Merchant (Object)", "lofty_irisil_scleramite": "Scleramite (Jar)"},
 	},
 }
 globals().update(PROFILES["nicemice"])
